@@ -11,8 +11,8 @@ pkgrel=47
 # Immutable pin on aurora-silicon/linux main. Every bump is a
 # PR that moves _commit; its cold-boot qualification is recorded in
 # the PR's attached qualification evidence before channel publication.
-_commit=4a42f31050028aa7b9e5dc007e7ea231acc66356
-_sha256=dfc8d5a4e79d0a4f81ce4b904d6f5842f388976a5778d1aa1cffae9ee0af210b
+_commit=844781f1b56b588d20a67a4f3616ca034ab7e411
+_sha256=12a5055081ab4cc4786d954f54c79cd5a275471f667390fa698c20826028b8bd
 
 # 1 with a kernel pin whose configuration resolves CONFIG_ARM64_CTXR_EXECMEM=y
 # (aurora-silicon/linux#985), which keeps every kernel code page inside the
@@ -32,7 +32,7 @@ if (( _ctxr_execmem )); then _ctxr_provides=('aurora-ctxr-execmem'); fi
 # DisplayPort audio needs the T8140 SIO tables (aura/pull/122). 1.0.0b12:
 # with the T8140 fabric power states (linux#1298) only aura/pull/190 enables
 # the encoder's whole power-domain chain. 1.0.0b17: the device trees of the
-# main 4a42f310 pin are qualified with the b17 Stage 2 this repository ships.
+# previous 4a42f310 pin were qualified with the b17 Stage 2 this repository ships.
 _aura_version=1.0.0b17
 
 # The DT ABI generation this kernel's trees use and need (dtb-abi, installed as
@@ -60,7 +60,7 @@ source=(validate-config.py "linux-${_commit}.tar.gz::https://codeload.github.com
         rust-toolchain.toml bindgen-kernel.py config 50-aurora-user4k.cfg aurora-userpages.hook
         dtb-abi)
 sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
-            'dfc8d5a4e79d0a4f81ce4b904d6f5842f388976a5778d1aa1cffae9ee0af210b'
+            '12a5055081ab4cc4786d954f54c79cd5a275471f667390fa698c20826028b8bd'
             '76cef34049e1e22be3abc0c9a457c381f8cdcf7ac419322c928555d269f0be08'
             '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
             'b26f7fd0ef0fa6b1695ceb244218707c4b29ddba21954db19669196a57db156d'
