@@ -3,7 +3,6 @@ on:
   push:
     branches: [main, 'ci/**']
   pull_request:
-  pull_request_target:
   workflow_dispatch:
     inputs:
       packages:
@@ -16,24 +15,15 @@ defaults:
     shell: bash
 jobs:
   metadata:
-    if: ${{ (github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') }}
-    runs-on: ${{ (vars.AURORA_SELF_HOSTED == 'on' && (github.event_name == 'pull_request_target' || (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')))) && fromJSON('["self-hosted","aurora-buildbox","x64"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
       touchid: ${{ steps.plan.outputs.touchid }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the PR merge ref matches this event
-        if: github.event_name == 'pull_request_target'
-        env:
-          WANT: ${{ github.event.pull_request.head.sha }}
-        run: |
-          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
-          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - id: plan
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
@@ -42,9 +32,7 @@ jobs:
           names=sorted(p.parent.name for p in Path('packages').glob('*/PKGBUILD'))
           event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
           before=event.get('before','')
-          # buildbox runs of same-repo PRs arrive as pull_request_target (workflow from main, PR merge ref checked out)
-          ev=os.environ['GITHUB_EVENT_NAME'].replace('pull_request_target','pull_request')
-          if (ev=='pull_request'
+          if (os.environ['GITHUB_EVENT_NAME']=='pull_request'
               or os.environ.get('GITHUB_REF','').startswith('refs/heads/ci/')
               or not before.strip('0')):
               before=subprocess.check_output(['git','merge-base','HEAD','origin/main'],text=True).strip()
@@ -52,8 +40,8 @@ jobs:
           if requested:
               if not set(requested)<=set(names): raise SystemExit('Unknown requested package')
               names=sorted(set(requested))
-          elif ev in ('push','pull_request') and before.strip('0'):
-              paths=subprocess.check_output(['git','diff','--name-only',before,'HEAD'],text=True).splitlines()
+          elif os.environ['GITHUB_EVENT_NAME'] in ('push','pull_request') and before.strip('0'):
+              paths=subprocess.check_output(['git','diff','--name-only',before,os.environ['GITHUB_SHA']],text=True).splitlines()
               # Every upgrade test sources the shared checks.
               if 'scripts/testlib.sh' in paths:
                   paths += ['scripts/test-graphics-upgrade','scripts/test-upower-upgrade','scripts/test-networkmanager-upgrade','scripts/test-gnome-settings-daemon-upgrade','scripts/test-touchid-upgrade']
@@ -105,21 +93,12 @@ jobs:
       - name: No recipe builds an older version than the published feed
         run: python3 scripts/check-published-versions.py
   fex-overlay:
-    if: ${{ (github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
-      - name: Verify the PR merge ref matches this event
-        if: github.event_name == 'pull_request_target'
-        env:
-          WANT: ${{ github.event.pull_request.head.sha }}
-        run: |
-          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
-          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: Exercise pacman upgrade with a mounted overlay
         run: |
           set -euo pipefail
@@ -140,21 +119,13 @@ jobs:
           path: ${{ runner.temp }}/proof/
   touchid-upgrade:
     needs: metadata
-    if: ${{ ((github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target')) && (needs.metadata.outputs.touchid == 'true') }}
+    if: needs.metadata.outputs.touchid == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
-      - name: Verify the PR merge ref matches this event
-        if: github.event_name == 'pull_request_target'
-        env:
-          WANT: ${{ github.event.pull_request.head.sha }}
-        run: |
-          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
-          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: Replace stock libfprint and fprintd with the Touch ID stack and roll back
         run: |
           set -euo pipefail
@@ -173,7 +144,7 @@ jobs:
           retention-days: 30
   build:
     needs: metadata
-    if: ${{ ((github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target')) && (needs.metadata.outputs.packages != '[]') }}
+    if: needs.metadata.outputs.packages != '[]'
     runs-on: ${{ matrix.package == 'mesa-aurora-fex-guest' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 360
     permissions:
@@ -188,15 +159,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
-      - name: Verify the PR merge ref matches this event
-        if: github.event_name == 'pull_request_target'
-        env:
-          WANT: ${{ github.event.pull_request.head.sha }}
-        run: |
-          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
-          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: Prepare build capacity for Firefox
         if: matrix.package == 'firefox'
         run: |
@@ -251,7 +214,7 @@ jobs:
             bash scripts/ci-build-fex-guest 2>&1 | tee build.log
       # Provenance for the exact package bytes; publication verifies it.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: success() && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'   # no provenance for unmerged PR builds
+        if: success() && github.event_name != 'pull_request'
         with:
           subject-path: out/packages/*.pkg.tar.*
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
