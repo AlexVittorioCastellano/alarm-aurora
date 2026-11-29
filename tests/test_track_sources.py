@@ -71,7 +71,7 @@ class AlarmRecipeTests(unittest.TestCase):
     def test_single_archives_keep_local_sources_and_update_the_checksum(self):
         tracking = module.tl.load_tracking(ROOT)['sources']
         for name in ('aurora-diag', 'aurora-firstboot', 'aurora-kbd-light',
-                     'aurora-neo-platform-config', 'aurora-xart', 'upower-aurora'):
+                     'aurora-neo-platform-config', 'aurora-xart', 'speakerguardd-v2', 'upower-aurora'):
             with self.subTest(name=name):
                 directory = self.root / 'packages' / name
                 local_before = module.local_sources(directory)
@@ -184,6 +184,27 @@ class AlarmRecipeTests(unittest.TestCase):
                 self.assertEqual(self.field(key, 'pkgver'), f'{base}.r209910230220.{NEW[:11]}')
                 self.assertEqual(item['package_version'], f'{epoch}{base}.r209910230220.{NEW[:11]}-1')
                 self.assertNotIn(self.pins[key]['commit'], text)
+
+    def test_aurora_speaker_upgrade_moves_commit_and_bumps_decimal_pkgrel(self):
+        before_rel = self.field('aurora-speaker-upgrade', 'pkgrel')
+        item = self.item('aurora-speaker-upgrade')
+        module.update_recipe(self.root, item, TODAY)
+        text = (self.root / 'packages' / 'aurora-speaker-upgrade' / 'PKGBUILD').read_text()
+        self.assertEqual(self.field('aurora-speaker-upgrade', '_commit'), NEW)
+        self.assertNotIn(self.pins['aurora-speaker-upgrade']['commit'], text)
+        after_rel = self.field('aurora-speaker-upgrade', 'pkgrel')
+        if '.' in before_rel:
+            head, tail = before_rel.rsplit('.', 1)
+            self.assertEqual(after_rel, f'{head}.{int(tail) + 1}')
+        else:
+            self.assertEqual(after_rel, str(int(before_rel) + 1))
+        self.assertEqual(
+            module.lib.alpm_vercmp(item['package_version'],
+                                   f'{self.field("aurora-speaker-upgrade", "pkgver")}-{before_rel}'),
+            1,
+        )
+        tracking = json.loads((ROOT / 'tracking.json').read_text())
+        self.assertEqual(tracking['sources']['aurora-speaker-upgrade']['merge'], 'manual')
 
     def test_tracked_sources_have_recipes(self):
         tracking = json.loads((ROOT / 'tracking.json').read_text())
