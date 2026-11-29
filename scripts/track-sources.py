@@ -162,6 +162,14 @@ def run_checks(root):
         subprocess.run(['bash', '-n', str(path)], check=True)
 
 
+def extra_archives():
+    """Published corresponding-source tarballs (pin["corresponding_source"]): the
+    mirror keeps and digest-checks them although the pin itself is upstream-only."""
+    pins = tl.load_pins(ROOT)
+    return {entry['archive_file']: (entry['source_url'], entry['sha256'])
+            for entry in (pin.get('corresponding_source') for pin in pins.values()) if entry}
+
+
 def ci_inputs(packages):
     if 'mesa-aurora' in packages:
         packages = sorted(set(packages) | {'mesa-aurora-fex-guest', 'aurora-flatpak-gl'})
