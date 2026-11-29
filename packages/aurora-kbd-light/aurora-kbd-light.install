@@ -7,7 +7,11 @@ post_install() {
 }
 
 post_upgrade() {
-  systemctl --global --preset-mode=enable-only preset aurora-display-light.service >/dev/null 2>&1 || :
+  # Apply the display-light preset once when upgrading from a release that did
+  # not ship the unit; preserve admin global enablement on later upgrades.
+  if [ -n "${2:-}" ] && [ "$(vercmp "$2" 0.1.0-6)" -lt 0 ]; then
+    systemctl --global --preset-mode=enable-only preset aurora-display-light.service >/dev/null 2>&1 || :
+  fi
   systemctl try-restart aurora-kbd-light.service >/dev/null 2>&1 || :
 }
 
