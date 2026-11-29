@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, 'ci/**']
   pull_request:
+  pull_request_target:
   workflow_dispatch:
     inputs:
       packages:
@@ -15,13 +16,15 @@ defaults:
     shell: bash
 jobs:
   metadata:
-    runs-on: ubuntu-24.04
+    if: ${{ (github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') }}
+    runs-on: ${{ (vars.AURORA_SELF_HOSTED == 'on' && (github.event_name == 'pull_request_target' || (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')))) && fromJSON('["self-hosted","aurora-buildbox","x64"]') || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
       touchid: ${{ steps.plan.outputs.touchid }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           fetch-depth: 0
           persist-credentials: false
       - id: plan
@@ -32,7 +35,9 @@ jobs:
           names=sorted(p.parent.name for p in Path('packages').glob('*/PKGBUILD'))
           event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
           before=event.get('before','')
-          if (os.environ['GITHUB_EVENT_NAME']=='pull_request'
+          # buildbox runs of same-repo PRs arrive as pull_request_target (workflow from main, PR merge ref checked out)
+          ev=os.environ['GITHUB_EVENT_NAME'].replace('pull_request_target','pull_request')
+          if (ev=='pull_request'
               or os.environ.get('GITHUB_REF','').startswith('refs/heads/ci/')
               or not before.strip('0')):
               before=subprocess.check_output(['git','merge-base','HEAD','origin/main'],text=True).strip()
@@ -40,8 +45,8 @@ jobs:
           if requested:
               if not set(requested)<=set(names): raise SystemExit('Unknown requested package')
               names=sorted(set(requested))
-          elif os.environ['GITHUB_EVENT_NAME'] in ('push','pull_request') and before.strip('0'):
-              paths=subprocess.check_output(['git','diff','--name-only',before,os.environ['GITHUB_SHA']],text=True).splitlines()
+          elif ev in ('push','pull_request') and before.strip('0'):
+              paths=subprocess.check_output(['git','diff','--name-only',before,'HEAD'],text=True).splitlines()
               # Every upgrade test sources the shared checks.
               if 'scripts/testlib.sh' in paths:
                   paths += ['scripts/test-graphics-upgrade','scripts/test-upower-upgrade','scripts/test-networkmanager-upgrade','scripts/test-gnome-settings-daemon-upgrade','scripts/test-touchid-upgrade']
@@ -93,11 +98,13 @@ jobs:
       - name: No recipe builds an older version than the published feed
         run: python3 scripts/check-published-versions.py
   fex-overlay:
+    if: ${{ (github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
       - name: Exercise pacman upgrade with a mounted overlay
         run: |
@@ -119,12 +126,13 @@ jobs:
           path: ${{ runner.temp }}/proof/
   touchid-upgrade:
     needs: metadata
-    if: needs.metadata.outputs.touchid == 'true'
+    if: ${{ ((github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target')) && (needs.metadata.outputs.touchid == 'true') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
       - name: Replace stock libfprint and fprintd with the Touch ID stack and roll back
         run: |
@@ -144,7 +152,7 @@ jobs:
           retention-days: 30
   build:
     needs: metadata
-    if: needs.metadata.outputs.packages != '[]'
+    if: ${{ ((github.event_name == 'pull_request_target' && vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !(vars.AURORA_SELF_HOSTED == 'on' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))) || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target')) && (needs.metadata.outputs.packages != '[]') }}
     runs-on: ${{ matrix.package == 'mesa-aurora-fex-guest' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 360
     permissions:
@@ -159,6 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
       - name: Prepare build capacity for Firefox
         if: matrix.package == 'firefox'
