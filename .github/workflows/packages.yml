@@ -90,6 +90,10 @@ jobs:
             pacman -Syu --noconfirm --needed python > /dev/null
             python -m unittest -v tests.test_updatelib.VersionComparisonTests 2>&1 | tee /tmp/vercmp.log
             grep -Eq "^test_matches_pacman_vercmp .* ok$" /tmp/vercmp.log'
+      - name: aurora-vendor mkinitcpio hook handles optional Neo modules
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src archlinux:base \
+            bash /src/scripts/test-aurora-vendor-initcpio
       - name: No recipe builds an older version than the published feed
         run: python3 scripts/check-published-versions.py
   fex-overlay:

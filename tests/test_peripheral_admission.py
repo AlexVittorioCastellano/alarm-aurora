@@ -95,7 +95,10 @@ class PeripheralAdmissionTests(unittest.TestCase):
 
     def test_initrd_bundles_wireless_regulatory_db_and_rebuilds_on_upgrade(self):
         install_hook = (PACKAGE / 'aurora-vendor.install').read_text().splitlines()
-        self.assertIn('  add_module mt7932-fullmac', install_hook)
+        self.assertIn("  add_module 'mt7932-fullmac?'", install_hook)
+        self.assertIn("  add_module 'mt7932_bt_pcie?'", install_hook)
+        self.assertNotIn('  add_module mt7932-fullmac', install_hook)
+        self.assertNotIn('  add_module mt7932_bt_pcie', install_hook)
         self.assertIn('  add_file /usr/lib/firmware/regulatory.db', install_hook)
         self.assertIn('  add_file /usr/lib/firmware/regulatory.db.p7s', install_hook)
         alpm_hook = (PACKAGE / 'aurora-firmware.hook').read_text().splitlines()
