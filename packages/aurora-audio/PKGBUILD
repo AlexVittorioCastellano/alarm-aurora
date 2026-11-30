@@ -1,12 +1,12 @@
 pkgname=aurora-audio
 pkgver=4.1.aurora2
-pkgrel=20
+pkgrel=21
 pkgdesc='Aurora Apple Silicon PipeWire/WirePlumber microphone, jack and card profiles (speakers: speakerguardd v2)'
 arch=('any')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/asahi-audio'
 license=('MIT')
-_commit=a8c68c27c448ff39c915b46b8d33c53f2c56b705
+_commit=ca824f8db4d5a79a8221c054649f52a5b37af94d
 makedepends=('make' 'patch' 'python')
 provides=("asahi-audio=$pkgver" "asahi-audio-aurora=$pkgver")
 # speakerguardd v2 is the speaker stack of every install: this package, which
@@ -27,8 +27,8 @@ install=aurora-audio.install
 source=("aurora-audio-${_commit}.tar.gz::https://codeload.github.com/aurora-silicon/asahi-audio/tar.gz/$_commit"
         90-aurora-audio.conf aurora-audio.hook 0001-install-no-speaker-graphs.patch
         99-aurora-speaker-irq.conf aurora-speaker-stack aurora-speaker-stack.8 README.md)
-sha256sums=('d054fa799500ec845b8dbb7cc18d653d836cda9dd3780da76f71a4aa1bb71a96' '51aa32a5520783b65c972e9721a571a7a47b802f0b278b5c9a3ff9fbc4885fa7' 'a39355d15c1cfd16372d0921313c80def045c6524b6938d3c041551a322e7953'
-            '4c146c48cd15ad0c22bc7465c98b42751ec213a920286de8cdb37b31482de4c8' '643cf124571214174d84a8b78ffb3e61edaffc12246890eeb00dd3437fc830a4'
+sha256sums=('16643ca24c5b9ae3553b79ee84b0204ec0a5d25897c422a5a8195c23e7388cda' '51aa32a5520783b65c972e9721a571a7a47b802f0b278b5c9a3ff9fbc4885fa7' 'a39355d15c1cfd16372d0921313c80def045c6524b6938d3c041551a322e7953'
+            '7df73ee5d4d0e92c7bd07aa0a8b27963bc919a634824845f9c487f99a05435ec' '643cf124571214174d84a8b78ffb3e61edaffc12246890eeb00dd3437fc830a4'
             '1d471a8ecb9e3f982c508ae4d39e8f399f9b363e1ad9a3f3db44d8c080adbef8' 'b68719ed1d4242c998f5018185c5503c481b3f55c02a755a1fe18025228997d8'
             '8e1b084eba36fc84416f949057da46d79961e23f81eb364df4c6c3c8c2c39582')
 prepare() {
