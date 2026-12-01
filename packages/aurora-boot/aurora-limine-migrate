@@ -48,10 +48,15 @@ case "${1:-}" in
   for f in "$ESP/EFI/limine/limine.conf" "$ESP/EFI/BOOT/limine.conf"; do
     [[ ! -e $f ]] || die "$f would replace the generated menu; move it away first"
   done
-  if [[ -f $ESP/limine.conf && $(phase) == none ]]; then
-    die "$ESP/limine.conf exists and was not written by aurora-limine-update; move it away first"
-  fi
   prev=$(phase)
+  if [[ $prev == none ]]; then
+    if [[ -e $ESP/limine.conf ]]; then
+      die "$ESP/limine.conf exists and was not written by aurora-limine-update; move it away first"
+    fi
+    for d in "$ESP/EFI/limine" "$DIR"; do
+      [[ ! -e $d ]] || die "$d exists and is not managed by aurora-limine-migrate; move it away first"
+    done
+  fi
   install -d "$DIR"
   echo pending > "$STATE"
   if ! "$LIB/aurora-limine-update" --no-clean; then

@@ -389,6 +389,30 @@ class MigrateTests(Fixture):
         run([str(BOOT / 'aurora-limine-migrate'), '--undo'], env)
         self.assertEqual(run([str(BOOT / 'aurora-limine-migrate'), '--status'], env).stdout, 'none\n')
 
+    def test_existing_unowned_trial_dirs_are_refused_and_preserved(self):
+        original = self.store.read_bytes()
+        # Preseed EFI/limine with both BOOTAA64.EFI and an unrelated EFI app, plus break cmdline derivation.
+        existing_boot = write(self.esp / 'EFI/limine/BOOTAA64.EFI', b'CUSTOM LIMINE')
+        unrelated = write(self.esp / 'EFI/limine/other.efi', b'OTHER APP')
+        write(self.fstab, '')
+
+        self.assertNotEqual(self.migrate(check=False).returncode, 0)
+        self.assertEqual(self.migrate('--status').stdout, 'none\n')
+        self.assertEqual(existing_boot.read_bytes(), b'CUSTOM LIMINE')
+        self.assertEqual(unrelated.read_bytes(), b'OTHER APP')
+        self.assertEqual(self.grub_efi.read_bytes(), b'GRUB EFI')
+        self.assertEqual(self.store.read_bytes(), original)
+        self.assertFalse((self.esp / 'Aurora/limine').exists())
+
+        # Also refuse a pre-existing Aurora/limine directory that lacks a migration state marker.
+        shutil.rmtree(self.esp / 'EFI/limine')
+        custom_dir = write(self.esp / 'Aurora/limine/notes.txt', 'keep\n')
+        self.assertNotEqual(self.migrate(check=False).returncode, 0)
+        self.assertEqual(self.migrate('--status').stdout, 'none\n')
+        self.assertEqual(custom_dir.read_text(), 'keep\n')
+        self.assertEqual(self.grub_efi.read_bytes(), b'GRUB EFI')
+        self.assertEqual(self.store.read_bytes(), original)
+
 
 class PackageTests(unittest.TestCase):
     def test_local_sources_match_their_checksums(self):
