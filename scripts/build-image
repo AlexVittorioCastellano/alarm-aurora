@@ -280,10 +280,11 @@ cmdline='quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto console=t
 [[ $profile == arch-minimal ]] || cmdline+=' splash'
 printf 'GRUB_CMDLINE_LINUX_DEFAULT="%s"\n' "$cmdline" >> "$mountroot/etc/default/grub"
 chroot "$mountroot" mkinitcpio -P
-chroot "$mountroot" grub-install --target=arm64-efi --efi-directory=/boot/efi --removable --no-nvram
-chroot "$mountroot" grub-mkconfig -o /boot/grub/grub.cfg
-# aurora-userpages' GRUB drop-in turns per-process 4K userspace pages on.
-grep -Eq '^\s*linux\s.*\suser4k=on(\s|$)' "$mountroot/boot/grub/grub.cfg"
+install -d "$mountroot/boot/efi/Aurora/limine"
+printf 'native\n' > "$mountroot/boot/efi/Aurora/limine/state"
+chroot "$mountroot" /usr/lib/aurora/aurora-limine-update --no-clean
+# aurora-userpages' drop-in turns per-process 4K userspace pages on.
+grep -Eq '^\s*cmdline:.*\suser4k=on(\s|$)' "$mountroot/boot/efi/limine.conf"
 mkdir -p "$mountroot/boot/efi/m1n1"
 # In the C locale t6040-j616s-tether.dtb sorts before t6040-j616s.dtb, and aura
 # boots the last tree of a board, so the board's main tree has to come last.

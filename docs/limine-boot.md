@@ -16,7 +16,7 @@ Limine reads only FAT, so the kernels it boots are copies on the ESP:
 ESP/limine.conf                              the menu, written by aurora-limine-update
 ESP/Aurora/limine/<pkgbase>/Image            copy of /boot/vmlinuz-<pkgbase>
 ESP/Aurora/limine/<pkgbase>/initramfs.img    copy of /boot/initramfs-<pkgbase>.img
-ESP/Aurora/limine/state                      pending or switched (absent: not moved)
+ESP/Aurora/limine/state                      pending, switched, or native (absent: not moved)
 ESP/EFI/limine/BOOTAA64.EFI                  Limine while the move is pending
 ESP/EFI/BOOT/BOOTAA64.EFI                    U-Boot's loader slot: GRUB, then Limine once switched
 ESP/EFI/grub/grubaa64.efi                    GRUB once switched, chainloaded from Limine's menu

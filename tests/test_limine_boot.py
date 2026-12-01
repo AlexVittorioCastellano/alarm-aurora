@@ -237,6 +237,17 @@ remember_last_entry: no
         self.assertFalse((self.esp / 'EFI/limine').exists())
         self.assertTrue((self.esp / 'limine.conf').read_text().endswith('  path: boot():/EFI/grub/grubaa64.efi\n'))
 
+    def test_native_installs_limine_without_grub_entry(self):
+        self.grub_efi.unlink()
+        write(self.esp / 'Aurora/limine/state', 'native\n')
+        self.update()
+        self.assertEqual(self.grub_efi.read_bytes(), self.limine.read_bytes())
+        conf = (self.esp / 'limine.conf').read_text()
+        self.assertIn('protocol: linux', conf)
+        self.assertNotIn('/GRUB', conf)
+        self.assertNotIn('protocol: efi', conf)
+        self.assertNotIn('dtb_path', conf)
+
     def test_a_shown_grub_menu_stays_shown(self):
         write(self.grub, self.grub.read_text().replace('GRUB_TIMEOUT=5', 'GRUB_TIMEOUT=7'))
         write(self.esp / 'Aurora/limine/state', 'pending\n')
@@ -414,6 +425,14 @@ class MigrateTests(Fixture):
         self.assertEqual(self.store.read_bytes(), original)
 
 
+    def test_native_install_refuses_undo_and_noop_stages(self):
+        write(self.esp / 'Aurora/limine/state', 'native\n')
+        self.assertEqual(self.migrate('--status').stdout, 'native\n')
+        self.assertEqual(self.migrate().returncode, 0)
+        self.assertNotEqual(self.migrate('--undo', check=False).returncode, 0)
+        self.assertEqual(self.migrate('--status').stdout, 'native\n')
+
+
 class PackageTests(unittest.TestCase):
     def test_local_sources_match_their_checksums(self):
         sources = re.search(r'(?s)\nsource=\((.*?)\)\n', PKGBUILD).group(1).replace("'", '').split()
@@ -423,10 +442,10 @@ class PackageTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(hashlib.sha256((BOOT / source).read_bytes()).hexdigest(), digest)
 
-    def test_limine_is_a_dependency_beside_grub_and_never_pinned(self):
+    def test_limine_is_a_dependency_without_grub_and_never_pinned(self):
         depends = re.search(r"depends=\((.*?)\)", PKGBUILD).group(1).split()
         self.assertIn("'limine'", depends)
-        self.assertIn("'grub'", depends)
+        self.assertNotIn("'grub'", depends)
 
     def test_hook_runs_after_every_initramfs_rebuild(self):
         self.assertIn('"$pkgdir/usr/share/libalpm/hooks/99-aurora-limine.hook"', PKGBUILD)
