@@ -55,6 +55,18 @@ def _live_testing_channel(repository, *, api=lib.gh_api):
     return state.get('channels', {}).get('testing'), None
 
 
+def _snapshot_includes_commit(repository, packaging_sha, deployed_commit, *, api=lib.gh_api):
+    """True when `deployed_commit` contains `packaging_sha` in git ancestry."""
+    if not deployed_commit:
+        return False
+    if deployed_commit == packaging_sha:
+        return True
+    base = urllib.parse.quote(packaging_sha, safe='')
+    head = urllib.parse.quote(deployed_commit, safe='')
+    data = api(f'repos/{repository}/compare/{base}...{head}')
+    return data.get('status') in ('identical', 'ahead')
+
+
 def evaluate(
     *,
     runs,
@@ -66,6 +78,7 @@ def evaluate(
     auto_publish_testing='',
     auto_deploy_testing='',
     channel_error=None,
+    snapshot_includes_packaging=None,
 ):
     """Return a list of human-readable health problems (empty when healthy)."""
     problems = []
@@ -115,16 +128,21 @@ def evaluate(
                 )
         else:
             deployed_commit = testing_channel.get('commit', '')
-            deployed_at = testing_channel.get('deployed_at', '')
+            deployed_at = testing_channel.get('deployed_at', 'unknown')
             tag = testing_channel.get('tag', '(unknown)')
-            if deployed_commit != latest_packaging['sha'] and deployed_at:
-                deployed_time = parse_timestamp(deployed_at)
-                if deployed_time < commit_time and age_hours >= max_stale_hours:
-                    problems.append(
-                        f'Live testing feed (`{tag}`, deployed {deployed_at}) is behind '
-                        f'main packaging commit `{latest_packaging["sha"][:12]}` '
-                        f'({latest_packaging["date"]}, {age_hours:.1f} h old; limit {max_stale_hours:.0f} h).'
-                    )
+            if deployed_commit == latest_packaging['sha']:
+                included = True
+            elif snapshot_includes_packaging is not None:
+                included = bool(snapshot_includes_packaging)
+            else:
+                included = False
+            if not included and age_hours >= max_stale_hours:
+                problems.append(
+                    f'Live testing feed (`{tag}`, commit `{deployed_commit[:12] or "unknown"}`, '
+                    f'deployed {deployed_at}) does not include main packaging commit '
+                    f'`{latest_packaging["sha"][:12]}` ({latest_packaging["date"]}, '
+                    f'{age_hours:.1f} h old; limit {max_stale_hours:.0f} h).'
+                )
 
     return problems
 
@@ -173,6 +191,20 @@ def main(argv=None):
     runs = _latest_publish_runs(args.repository)
     testing_channel, channel_error = _live_testing_channel(args.repository)
     latest_packaging = _latest_packaging_commit(args.repository)
+    snapshot_includes = None
+    if not channel_error and testing_channel and latest_packaging is not None:
+        try:
+            snapshot_includes = _snapshot_includes_commit(
+                args.repository,
+                latest_packaging['sha'],
+                testing_channel.get('commit', ''),
+            )
+        except Exception as error:
+            channel_error = (
+                f'could not verify whether testing snapshot commit '
+                f'`{str(testing_channel.get("commit", ""))[:12]}` includes '
+                f'packaging commit `{latest_packaging["sha"][:12]}`: {error}'
+            )
     problems = evaluate(
         runs=runs,
         testing_channel=testing_channel,
@@ -183,6 +215,7 @@ def main(argv=None):
         auto_publish_testing=args.auto_publish_testing,
         auto_deploy_testing=args.auto_deploy_testing,
         channel_error=channel_error,
+        snapshot_includes_packaging=snapshot_includes,
     )
     sys.stdout.write(render_report(args.repository, problems, testing_channel, latest_packaging))
     if problems and not args.warn_only:

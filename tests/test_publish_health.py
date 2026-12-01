@@ -78,10 +78,35 @@ class PublishHealthTests(unittest.TestCase):
             latest_packaging={'sha': 'b' * 40, 'date': '2026-11-30T10:00:00Z', 'path': 'packages'},
             now=NOW,
             max_stale_hours=24.0,
+            snapshot_includes_packaging=False,
         )
         self.assertEqual(len(problems), 1)
         self.assertIn('testing-20261129.1', problems[0])
         self.assertIn('b' * 12, problems[0])
+
+    def test_redeployed_older_snapshot_still_turns_red_when_missing_packaging_commit(self):
+        problems = health.evaluate(
+            runs=[self._run('success')],
+            testing_channel={'tag': 'testing-20261128.1', 'commit': 'a' * 40, 'deployed_at': '2026-12-01T19:50:00Z'},
+            latest_packaging={'sha': 'b' * 40, 'date': '2026-11-29T09:00:00Z', 'path': 'sources.json'},
+            now=NOW,
+            max_stale_hours=24.0,
+            snapshot_includes_packaging=False,
+        )
+        self.assertEqual(len(problems), 1)
+        self.assertIn('does not include main packaging commit', problems[0])
+        self.assertIn('b' * 12, problems[0])
+
+    def test_snapshot_at_later_commit_including_packaging_commit_is_ok(self):
+        problems = health.evaluate(
+            runs=[self._run('success')],
+            testing_channel={'tag': 'testing-20261201.1', 'commit': 'c' * 40, 'deployed_at': '2026-12-01T19:00:00Z'},
+            latest_packaging={'sha': 'b' * 40, 'date': '2026-11-29T09:00:00Z', 'path': 'sources.json'},
+            now=NOW,
+            max_stale_hours=24.0,
+            snapshot_includes_packaging=True,
+        )
+        self.assertEqual(problems, [])
 
     def test_recent_unshipped_commit_within_grace_window_is_ok(self):
         problems = health.evaluate(
@@ -90,6 +115,7 @@ class PublishHealthTests(unittest.TestCase):
             latest_packaging={'sha': 'b' * 40, 'date': '2026-12-01T18:00:00Z', 'path': 'sources.json'},
             now=NOW,
             max_stale_hours=24.0,
+            snapshot_includes_packaging=False,
         )
         self.assertEqual(problems, [])
 
@@ -178,6 +204,21 @@ class StableReleaseTagGateTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(SystemExit, 'aura.*v\\*'):
             site.verify_stable_release_tags('aurora-silicon/alarm-aurora', '9' * 40, api=api)
+
+    def test_skips_source_when_upstream_has_no_release_tags_yet(self):
+        k_sha, a_sha = '1' * 40, '2' * 40
+        api = self._api(
+            kernel_commit=k_sha,
+            aura_commit=a_sha,
+            kernel_refs=[],
+            aura_refs=[{'ref': 'refs/tags/v1.0.0b18', 'object': {'type': 'commit', 'sha': a_sha}}],
+        )
+        matched = site.verify_stable_release_tags('aurora-silicon/alarm-aurora', '9' * 40, api=api)
+        self.assertEqual(matched, {'aura': 'v1.0.0b18'})
+        with self.assertRaisesRegex(SystemExit, 'kernel-aurora.*aurora-stable/v'):
+            site.verify_stable_release_tags(
+                'aurora-silicon/alarm-aurora', '9' * 40, api=api, require_existing_tags=True
+            )
 
 
 if __name__ == '__main__':

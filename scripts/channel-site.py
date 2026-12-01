@@ -267,12 +267,15 @@ def _tag_commit_sha(slug, ref, *, api=lib.gh_api):
     return ''
 
 
-def verify_stable_release_tags(repository, snapshot_commit, *, api=lib.gh_api):
+def verify_stable_release_tags(repository, snapshot_commit, *, api=lib.gh_api, require_existing_tags=False):
     """Require Stable promotions to pin kernel-aurora and aura to official release tags.
 
     Testing and Edge follow upstream tips; Stable stays on release tags
     (`aurora-stable/v*` for kernel-aurora, `v*` for aura) so ordinary branch
-    merges never advance Stable.
+    merges never advance Stable. If an upstream repository has not published
+    any matching release tags yet, warn and skip that source (unless
+    `require_existing_tags=True`) so Stable promotions stay unblocked until the
+    first tag exists, then enforce automatically once tagged.
     """
     encoded_commit = urllib.parse.quote(snapshot_commit, safe='')
     content = api(f'repos/{repository}/contents/sources.json?ref={encoded_commit}')
@@ -286,11 +289,20 @@ def verify_stable_release_tags(repository, snapshot_commit, *, api=lib.gh_api):
         commit = pin['commit']
         encoded_prefix = urllib.parse.quote(prefix, safe='/')
         refs = api(f'repos/{slug}/git/matching-refs/tags/{encoded_prefix}') or []
+        release_refs = [
+            ref for ref in refs
+            if pattern.match(ref.get('ref', '').removeprefix('refs/tags/'))
+        ]
+        if not release_refs and not require_existing_tags:
+            print(
+                f'warning: {slug} has no {prefix}* release tags yet; '
+                f'skipping Stable release-tag gate for {key} until one exists',
+                file=sys.stderr,
+            )
+            continue
         matching_tags = []
-        for ref in refs:
+        for ref in release_refs:
             name = ref.get('ref', '').removeprefix('refs/tags/')
-            if not pattern.match(name):
-                continue
             if _tag_commit_sha(slug, ref, api=api) == commit:
                 matching_tags.append(name)
         if not matching_tags:
