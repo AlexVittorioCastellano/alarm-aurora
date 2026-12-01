@@ -15,7 +15,7 @@ defaults:
     shell: bash
 jobs:
   metadata:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.repository == 'aurora-silicon/alarm-aurora' && ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/pins/mesa-0f7256ed-1121' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'pins/mesa-0f7256ed-1121' && !endsWith(github.actor, '[bot]'))) && fromJSON('["self-hosted","aurora-buildbox","x64"]') || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
       touchid: ${{ steps.plan.outputs.touchid }}
@@ -149,7 +149,7 @@ jobs:
   build:
     needs: metadata
     if: needs.metadata.outputs.packages != '[]'
-    runs-on: ${{ matrix.package == 'mesa-aurora-fex-guest' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.package == 'mesa-aurora-fex-guest' && ((github.repository == 'aurora-silicon/alarm-aurora' && ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/pins/mesa-0f7256ed-1121' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'pins/mesa-0f7256ed-1121' && !endsWith(github.actor, '[bot]'))) && fromJSON('["self-hosted","aurora-buildbox","x64"]') || 'ubuntu-24.04') || 'ubuntu-24.04-arm' }}
     timeout-minutes: 360
     permissions:
       contents: read
