@@ -93,6 +93,108 @@ class OverlayProvenanceTests(unittest.TestCase):
                     self.assertEqual(verification[-2:], [str(directory / 'aurora.db.tar.gz.sig'),
                                                          str(directory / 'aurora.db.tar.gz')])
 
+    def test_edge_image_requires_recorded_base_tag_and_verified_digests(self):
+        repo = 'aurora-silicon/alarm-aurora'
+        edge_tag = 'edge-20261124.1'
+        base_tag = 'testing-20261124.5'
+        other_tag = 'testing-20261125.1'
+        revision, fingerprint = '1' * 40, '2' * 40
+        package = 'aura-1-aarch64.pkg.tar.zst'
+        package_hash = hashlib.sha256(b'package').hexdigest()
+        base_manifest = {'channel': 'testing', 'dry_run': False, 'architecture': 'aarch64',
+                         'signing_key': fingerprint, 'packages': [{'filename': package, 'sha256': package_hash}]}
+        base_inputs = {'publishing_commit': revision, 'artifacts': [{'name': 'alarm-aura', 'packages': [package]}]}
+        base_files = {'manifest.json': json.dumps(base_manifest).encode(),
+                      'publication-inputs.json': json.dumps(base_inputs).encode(),
+                      'aurora.db.tar.gz': b'base-database', 'aurora.db.tar.gz.sig': b'base-signature'}
+        base_hashes = {name: hashlib.sha256(data).hexdigest() for name, data in base_files.items()}
+        base_hashes['aurora.db'] = base_hashes['aurora.db.tar.gz']
+        base_hashes[package] = package_hash
+        recorded_base = {'tag': base_tag, 'packaging_commit': revision,
+                         'manifest_sha256': base_hashes['manifest.json'],
+                         'database_sha256': base_hashes['aurora.db.tar.gz'],
+                         'provenance_sha256': base_hashes['publication-inputs.json']}
+        overlay_manifest = {'channel': 'edge', 'dry_run': False, 'architecture': 'aarch64',
+                            'signing_key': fingerprint, 'packages': []}
+
+        for case in ('matching', 'different testing tag', 'drifted base digest', 'aurora.db mismatch',
+                     'malformed base', 'legacy without base'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                out, work = root / 'edge-snapshot', root / 'work'
+                release_tag = other_tag if case in ('different testing tag', 'legacy without base') else base_tag
+
+                sources = {'schema': 1, 'channel': 'edge', 'packaged_sources': {'linux': LINUX, 'mesa': MESA}}
+                if case == 'malformed base':
+                    sources['base'] = None
+                elif case != 'legacy without base':
+                    sources['base'] = dict(recorded_base)
+
+                overlay_files = {'manifest.json': json.dumps(overlay_manifest).encode(),
+                                 'edge-sources.json': json.dumps(sources).encode(),
+                                 'aurora-edge.db': b'edge-database', 'aurora-edge.db.sig': b'edge-signature'}
+                overlay_hashes = {name: hashlib.sha256(data).hexdigest() for name, data in overlay_files.items()}
+                overlay_subjects = [{'name': name, 'digest': {'sha256': digest}} for name, digest in overlay_hashes.items()]
+                overlay_files['SHA256SUMS'] = ''.join(f'{digest}  {name}\n' for name, digest in overlay_hashes.items()).encode()
+
+                served_base_files = dict(base_files)
+                served_base_hashes = dict(base_hashes)
+                if case == 'drifted base digest':
+                    served_base_files['aurora.db.tar.gz'] = b'different-base-database'
+                    served_base_hashes['aurora.db.tar.gz'] = hashlib.sha256(b'different-base-database').hexdigest()
+                    served_base_hashes['aurora.db'] = served_base_hashes['aurora.db.tar.gz']
+                elif case == 'aurora.db mismatch':
+                    served_base_hashes['aurora.db'] = hashlib.sha256(b'other-aurora-db').hexdigest()
+                base_subjects = [{'name': name, 'digest': {'sha256': digest}} for name, digest in served_base_hashes.items()]
+                served_base_files['SHA256SUMS'] = ''.join(
+                    f'{digest}  {name}\n' for name, digest in served_base_hashes.items()).encode()
+
+                downloaded_tags = []
+
+                def download(*args):
+                    tag = args[2]
+                    downloaded_tags.append(tag)
+                    directory = Path(args[args.index('--dir') + 1])
+                    bundle = overlay_files if tag == edge_tag else served_base_files
+                    for name, data in bundle.items():
+                        (directory / name).write_bytes(data)
+
+                def run_cmd(cmd, **kwargs):
+                    if cmd[:3] == ['gh', 'attestation', 'verify']:
+                        subjects = overlay_subjects if str(out) in cmd[3] else base_subjects
+                        return SimpleNamespace(stdout=json.dumps([{'verificationResult': {'statement': {'subject': subjects}}}]))
+                    return SimpleNamespace(stdout='')
+
+                with patch.object(site.lib, 'gh', side_effect=download), \
+                     patch.object(site.subprocess, 'run', side_effect=run_cmd) as command:
+                    if case == 'different testing tag':
+                        with self.assertRaisesRegex(ValueError, f'requires base {base_tag}'):
+                            site.authenticate_edge_image(repo, edge_tag, release_tag, out, work, root, fingerprint)
+                        self.assertEqual(downloaded_tags, [edge_tag])
+                    elif case == 'drifted base digest':
+                        with self.assertRaisesRegex(ValueError, 'differs from the overlay source record'):
+                            site.authenticate_edge_image(repo, edge_tag, release_tag, out, work, root, fingerprint)
+                    elif case == 'aurora.db mismatch':
+                        with self.assertRaisesRegex(ValueError, 'aurora.db differs'):
+                            site.authenticate_edge_image(repo, edge_tag, release_tag, out, work, root, fingerprint)
+                    elif case == 'malformed base':
+                        with self.assertRaisesRegex(ValueError, 'invalid Edge base record'):
+                            site.authenticate_edge_image(repo, edge_tag, release_tag, out, work, root, fingerprint)
+                    elif case == 'legacy without base':
+                        result = site.authenticate_edge_image(repo, edge_tag, release_tag, out, work, root, fingerprint)
+                        self.assertEqual(result, {'edge_tag': edge_tag, 'release_tag': other_tag, 'base': None})
+                        self.assertEqual(downloaded_tags, [edge_tag])
+                    else:
+                        result = site.authenticate_edge_image(repo, edge_tag, release_tag, out, work, root, fingerprint)
+                        self.assertEqual(result, {'edge_tag': edge_tag, 'release_tag': base_tag, 'base': recorded_base})
+                        self.assertEqual(downloaded_tags, [edge_tag, base_tag])
+                        calls = [call.args[0] for call in command.call_args_list]
+                        self.assertIn('refs/heads/main', calls[0])
+                        self.assertEqual(calls[1][-2:], [str(out / 'aurora-edge.db.sig'), str(out / 'aurora-edge.db')])
+                        self.assertIn(revision, calls[2])
+                        self.assertEqual(calls[3][-2:], [str(work / 'edge-base/aurora.db.tar.gz.sig'),
+                                                         str(work / 'edge-base/aurora.db.tar.gz')])
+
 LINUX = {'repository': 'aurora-silicon/linux', 'branch': 'aurora-edge', 'revision': '1' * 40, 'tree': '2' * 40}
 MESA = {'repository': 'aurora-silicon/mesa', 'branch': 'aurora-edge', 'revision': '3' * 40, 'tree': '4' * 40}
 PACMAN = """[options]
@@ -151,6 +253,22 @@ class OverlayTests(unittest.TestCase):
         pair = edgelib.packaged_sources(sources, trees)
         self.assertEqual(pair['linux']['revision'], sources['kernel-aurora']['commit'])
         self.assertEqual(pair['mesa']['revision'], sources['mesa-aurora']['commit'])
+
+    def test_image_base_requires_exact_match_when_recorded_and_keeps_legacy_overlays(self):
+        base = {'tag': 'testing-20261124.5', 'packaging_commit': '1' * 40,
+                'manifest_sha256': 'a' * 64, 'database_sha256': 'b' * 64, 'provenance_sha256': 'c' * 64}
+        record = {'schema': 1, 'channel': 'edge', 'base': base}
+        self.assertEqual(edgelib.image_base(record, 'testing-20261124.5'), base)
+        with self.assertRaisesRegex(ValueError, 'requires base testing-20261124.5'):
+            edgelib.image_base(record, 'testing-20261125.1')
+        legacy = {'schema': 1, 'channel': 'edge'}
+        self.assertIsNone(edgelib.image_base(legacy, 'testing-20261125.1'))
+        for bad in ({'schema': 1, 'channel': 'edge', 'base': None},
+                    {'schema': 1, 'channel': 'edge', 'base': dict(base, tag='edge-20261124.1')},
+                    {'schema': 1, 'channel': 'edge', 'base': dict(base, database_sha256='short')},
+                    {'schema': 2, 'channel': 'edge'}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                edgelib.image_base(bad, 'testing-20261124.5')
 
 
 class GateTests(unittest.TestCase):
@@ -262,6 +380,12 @@ class WorkflowTests(unittest.TestCase):
         images = (ROOT / '.github/workflows/images.yml').read_text()
         self.assertIn('options: [testing, stable, edge]', images)
         self.assertIn('out/*-installer/edge-image-proof.json', images)
+        self.assertIn('scripts/channel-site.py edge-image', images)
+        self.assertIn('--release-tag "$RELEASE_TAG"', images)
+        self.assertLess(images.index('scripts/channel-site.py edge-image'), images.index('scripts/build-image'))
+        build = (ROOT / 'scripts/build-image').read_text()
+        self.assertIn('edgelib.image_base(', build)
+        self.assertIn("base['database_sha256']", build)
 
 
 if __name__ == '__main__':

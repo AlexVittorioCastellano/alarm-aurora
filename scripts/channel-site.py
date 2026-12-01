@@ -62,20 +62,24 @@ def checksum_index(path):
     return listed
 
 
-def verify_attestations(directory, repository, channel='testing', *, source_digest=None):
+def verify_attestations(directory, repository, channel='testing', *, source_digest=None,
+                        subset=False, require_main=False):
     """Verify one release attestation for the full checksum index.
 
-    With a source digest, verify the downloaded metadata subset against that
-    index and require the exact main-branch publication source.
+    With `subset=True` (or a source digest), verify the downloaded metadata
+    subset against that index; `source_digest` or `require_main` requires a
+    main-branch publication source.
     """
     sums = directory / 'SHA256SUMS'
     if not sums.exists():
         return 'none (snapshot predates attestations)'
     listed = checksum_index(sums)
     actual = {path.name: lib.sha256_file(path) for path in directory.iterdir() if path.name != 'SHA256SUMS'}
-    if not actual.items() <= listed.items() or (source_digest is None and listed != actual):
+    if not actual.items() <= listed.items() or (not subset and source_digest is None and listed != actual):
         raise ValueError(f'{directory}: SHA256SUMS does not match the downloaded assets')
-    source = ['--source-ref', 'refs/heads/main', '--source-digest', source_digest] if source_digest else []
+    source = ['--source-ref', 'refs/heads/main'] if (source_digest or require_main) else []
+    if source_digest:
+        source += ['--source-digest', source_digest]
     result = subprocess.run(['gh', 'attestation', 'verify', str(directory / 'manifest.json'), '--repo', repository,
                              '--signer-workflow', f'{repository}/{publisher(channel)}',
                              *source, '--deny-self-hosted-runners', '--format', 'json'],
@@ -105,9 +109,10 @@ def fetch_edge_base(repository, tag, destination, home, fingerprint):
     if (manifest['channel'] != 'testing' or manifest['dry_run'] is not False
             or manifest['architecture'] != 'aarch64' or manifest['signing_key'] != fingerprint):
         raise ValueError(f'{tag}: invalid signed Edge base manifest')
+    listed = checksum_index(destination / 'SHA256SUMS')
     packages = {item['filename']: item['sha256'] for item in manifest['packages']}
     if not packages or len(packages) != len(manifest['packages']) \
-            or not packages.items() <= checksum_index(destination / 'SHA256SUMS').items():
+            or not packages.items() <= listed.items():
         raise ValueError(f'{tag}: the Edge base checksum index does not cover every package')
     owners = {}
     for artifact in provenance['artifacts']:
@@ -117,8 +122,53 @@ def fetch_edge_base(repository, tag, destination, home, fingerprint):
         raise ValueError(f'{tag}: the Edge base package build records are incomplete or ambiguous')
     subprocess.run(['gpg', '--homedir', str(home), '--batch', '--verify', str(archive) + '.sig', str(archive)],
                    check=True, capture_output=True)
+    database_sha256 = lib.sha256_file(archive)
+    if listed.get('aurora.db') not in (None, database_sha256):
+        raise ValueError(f'{tag}: aurora.db differs from aurora.db.tar.gz')
     return {'tag': tag, 'packaging_commit': revision, 'manifest_sha256': lib.sha256_file(manifest_path),
-            'database_sha256': lib.sha256_file(archive), 'provenance_sha256': lib.sha256_file(provenance_path)}
+            'database_sha256': database_sha256, 'provenance_sha256': lib.sha256_file(provenance_path)}
+
+
+def verify_edge_image_base(repository, sources, release_tag, work, home, fingerprint):
+    """Require an Edge image's Testing base to match the authenticated overlay record."""
+    if not isinstance(release_tag, str) or not TAG.fullmatch(release_tag):
+        raise ValueError(f'not a testing snapshot tag: {release_tag}')
+    base = edgelib.image_base(sources, release_tag)
+    if base is None:
+        return None
+    verified = fetch_edge_base(repository, base['tag'], Path(work) / 'edge-base', home, fingerprint)
+    if verified != base:
+        raise ValueError('the signed Edge base differs from the overlay source record')
+    return verified
+
+
+def authenticate_edge_image(repository, edge_tag, release_tag, destination, work, home, fingerprint):
+    """Authenticate an Edge overlay and its recorded Testing base before image assembly."""
+    edgelib.snapshot(edge_tag)
+    if not isinstance(release_tag, str) or not TAG.fullmatch(release_tag):
+        raise ValueError(f'not a testing snapshot tag: {release_tag}')
+    destination = Path(destination)
+    destination.mkdir(parents=True)
+    database_name = f'{edgelib.DATABASE}.db'
+    required = ('manifest.json', 'SHA256SUMS', 'edge-sources.json', database_name, database_name + '.sig')
+    lib.gh('release', 'download', edge_tag, '--repo', repository, '--dir', str(destination),
+           *[item for name in required for item in ('--pattern', name)])
+    for name in required:
+        path = destination / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f'{edge_tag}: missing Edge overlay asset {name}')
+    if verify_attestations(destination, repository, 'edge', subset=True, require_main=True) != 'verified':
+        raise ValueError(f'{edge_tag}: the Edge overlay requires hosted provenance')
+    manifest = json.loads((destination / 'manifest.json').read_text())
+    if (manifest.get('channel') != 'edge' or manifest.get('dry_run') is not False
+            or manifest.get('architecture') != 'aarch64' or manifest.get('signing_key') != fingerprint):
+        raise ValueError(f'{edge_tag}: invalid signed Edge overlay manifest')
+    subprocess.run(['gpg', '--homedir', str(home), '--batch', '--verify',
+                    str(destination / (database_name + '.sig')), str(destination / database_name)],
+                   check=True, capture_output=True)
+    sources = json.loads((destination / 'edge-sources.json').read_text())
+    base = verify_edge_image_base(repository, sources, release_tag, work, home, fingerprint)
+    return {'edge_tag': edge_tag, 'release_tag': release_tag, 'base': base}
 
 
 def fetch_snapshot(repository, tag, destination, home, fingerprint, channel='testing'):
@@ -223,7 +273,7 @@ def assemble(args):
         sources = json.loads((site / 'edge/aarch64/edge-sources.json').read_text())
         if args.channel == 'edge':
             edgelib.edge_gate(json.loads(Path(args.edge_train).read_text()), tag, sources)
-        base = sources.get('base')
+        base = edgelib.edge_base(sources)
         if base is not None:
             directory = Path(args.work) / 'edge-base'
             if fetch_edge_base(repository, base['tag'], directory, home, fingerprint) != base:
@@ -306,12 +356,21 @@ def main():
     base = commands.add_parser('edge-base', help='verify and record the immutable Edge base')
     base.add_argument('--tag', required=True)
     base.add_argument('--work', type=Path, required=True)
+    image = commands.add_parser('edge-image', help='authenticate an Edge overlay and its Testing base for images.yml')
+    image.add_argument('--edge-snapshot', required=True)
+    image.add_argument('--release-tag', required=True)
+    image.add_argument('--output', type=Path, required=True)
+    image.add_argument('--work', type=Path, required=True)
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository):
         parser.error('--repository owner/name is required')
     if args.command == 'edge-base':
         home, fingerprint = keyring(args.work / 'gnupg')
         print(json.dumps(fetch_edge_base(args.repository, args.tag, args.work / 'edge-base', home, fingerprint)))
+    elif args.command == 'edge-image':
+        home, fingerprint = keyring(args.work / 'gnupg')
+        print(json.dumps(authenticate_edge_image(args.repository, args.edge_snapshot, args.release_tag,
+                                                 args.output, args.work, home, fingerprint)))
     elif args.command == 'assemble':
         assemble(args)
     else:

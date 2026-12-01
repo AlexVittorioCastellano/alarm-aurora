@@ -11,6 +11,8 @@ import re
 TAG = re.compile(r'edge-[0-9]{8}\.[1-9][0-9]*')
 TESTING_TAG = re.compile(r'testing-[0-9]{8}\.[1-9][0-9]*')
 REVISION = re.compile(r'[0-9a-f]{40}')
+SHA256 = re.compile(r'[0-9a-f]{64}')
+BASE_FIELDS = ('tag', 'packaging_commit', 'manifest_sha256', 'database_sha256', 'provenance_sha256')
 SOURCE_BRANCHES = {'linux': 'main', 'mesa': 'aurora-wip'}
 FEED = 'https://aurorasilicon.org/alarm-aurora/edge/aarch64'
 TESTING_FEED = 'https://aurorasilicon.org/alarm-aurora/testing/aarch64'
@@ -138,6 +140,34 @@ def packaged_sources(sources, trees):
         raise ValueError('the Edge build must package one Mesa revision')
     return {'linux': source('linux', sources['kernel-aurora']['commit'], trees['linux']),
             'mesa': source('mesa', mesa.pop(), trees['mesa'])}
+
+
+def edge_base(sources):
+    """Validate `edge-sources.json` and return its `base` record, or None for legacy overlays."""
+    if not isinstance(sources, dict) or sources.get('schema') != 1 or sources.get('channel') != 'edge':
+        raise ValueError('not an Edge snapshot record')
+    if 'base' not in sources:
+        return None
+    base = sources['base']
+    if not isinstance(base, dict) or set(base) != set(BASE_FIELDS):
+        raise ValueError('invalid Edge base record')
+    testing_snapshot(base['tag'])
+    if not isinstance(base['packaging_commit'], str) or not REVISION.fullmatch(base['packaging_commit']):
+        raise ValueError('invalid Edge base packaging commit')
+    for field in ('manifest_sha256', 'database_sha256', 'provenance_sha256'):
+        if not isinstance(base[field], str) or not SHA256.fullmatch(base[field]):
+            raise ValueError(f'invalid Edge base {field}')
+    return base
+
+
+def image_base(sources, release_tag):
+    """Require an Edge image's Testing tag to match the overlay's recorded base, if any."""
+    base = edge_base(sources)
+    if base is None:
+        return None
+    if release_tag != base['tag']:
+        raise ValueError(f'Edge overlay requires base {base["tag"]}, got {release_tag!r}')
+    return base
 
 
 def edge_gate(record, tag, sources):
