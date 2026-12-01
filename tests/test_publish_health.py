@@ -205,7 +205,7 @@ class StableReleaseTagGateTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'aura.*v\\*'):
             site.verify_stable_release_tags('aurora-silicon/alarm-aurora', '9' * 40, api=api)
 
-    def test_skips_source_when_upstream_has_no_release_tags_yet(self):
+    def test_refuses_when_upstream_has_no_release_tags_yet(self):
         k_sha, a_sha = '1' * 40, '2' * 40
         api = self._api(
             kernel_commit=k_sha,
@@ -213,12 +213,14 @@ class StableReleaseTagGateTests(unittest.TestCase):
             kernel_refs=[],
             aura_refs=[{'ref': 'refs/tags/v1.0.0b18', 'object': {'type': 'commit', 'sha': a_sha}}],
         )
-        matched = site.verify_stable_release_tags('aurora-silicon/alarm-aurora', '9' * 40, api=api)
-        self.assertEqual(matched, {'aura': 'v1.0.0b18'})
         with self.assertRaisesRegex(SystemExit, 'kernel-aurora.*aurora-stable/v'):
-            site.verify_stable_release_tags(
-                'aurora-silicon/alarm-aurora', '9' * 40, api=api, require_existing_tags=True
-            )
+            site.verify_stable_release_tags('aurora-silicon/alarm-aurora', '9' * 40, api=api)
+
+    def test_deploy_snapshot_sequences_stable_release_tag_gate_behind_repo_variable(self):
+        workflow = (ROOT / '.github/workflows/deploy-snapshot.yml').read_text()
+        self.assertIn("vars.STABLE_REQUIRE_RELEASE_TAGS || 'false'", workflow)
+        self.assertIn('if [[ $CHANNEL == stable && $REQUIRE_RELEASE_TAGS != true ]]; then', workflow)
+        self.assertIn('--allow-untagged-stable', workflow)
 
 
 if __name__ == '__main__':
