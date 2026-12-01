@@ -74,6 +74,11 @@ for k in "${kernels[@]}"; do
   put "$boot/initramfs-$k.img" "$dir/$k/initramfs.img"
 done
 
+# In pending, copy the trial EFI binary before publishing the menu so a failed write leaves no menu behind.
+if [[ $phase == pending ]]; then
+  install -d "$ESP/EFI/limine" && put "$limine_efi" "$ESP/EFI/limine/BOOTAA64.EFI" || fail "cannot write $ESP/EFI/limine/BOOTAA64.EFI"
+fi
+
 # Menu: GRUB's timeout and hidden style carry over.
 read -r timeout style < <(env -i PATH=/usr/bin:/bin "$BASH" -c '
   [[ -r $1 ]] && . "$1"; for d in "$2"/*.cfg; do [[ -r $d ]] && . "$d"; done
@@ -92,11 +97,8 @@ name=$(. "$os_release" 2>/dev/null; printf '%s' "${NAME:-Linux}")
   printf '\n/GRUB (previous boot menu)\n  protocol: efi\n  path: boot():%s\n' "$grub_efi"
 } > "$conf.new" && sync "$conf.new" && mv -f "$conf.new" "$conf" || { rm -f "$conf.new"; fail "cannot write $conf"; }
 
-# Limine's EFI binary, after the menu: once Limine takes U-Boot's slot, the menu's GRUB entry already
-# names the saved GRUB.
-if [[ $phase == pending ]]; then
-  install -d "$ESP/EFI/limine" && put "$limine_efi" "$ESP/EFI/limine/BOOTAA64.EFI"
-else
+# In switched, refresh U-Boot's slot after the menu: the menu's GRUB entry already names the saved GRUB.
+if [[ $phase == switched ]]; then
   put "$limine_efi" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 fi
 

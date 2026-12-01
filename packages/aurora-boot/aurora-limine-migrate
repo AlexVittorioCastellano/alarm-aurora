@@ -51,9 +51,22 @@ case "${1:-}" in
   if [[ -f $ESP/limine.conf && $(phase) == none ]]; then
     die "$ESP/limine.conf exists and was not written by aurora-limine-update; move it away first"
   fi
+  prev=$(phase)
   install -d "$DIR"
   echo pending > "$STATE"
-  "$LIB/aurora-limine-update" --no-clean || { rm -f "$STATE"; clean_esp; die "Limine's files could not be put on the ESP"; }
+  if ! "$LIB/aurora-limine-update" --no-clean; then
+    if [[ $prev == none ]]; then
+      rm -f "$ESP/limine.conf" "$ESP/limine.conf.new" 2>/dev/null || true
+      find -P "$DIR" "$ESP/EFI/limine" -depth -delete 2>/dev/null || true
+      # If any generated staging file could not be removed, keep pending so retry and --undo still work.
+      if [[ -e $ESP/limine.conf || -e $DIR || -e $ESP/EFI/limine ]]; then
+        install -d "$DIR" 2>/dev/null || true
+        echo pending > "$STATE" 2>/dev/null || true
+      fi
+    fi
+    clean_esp
+    die "Limine's files could not be put on the ESP"
+  fi
   clear_bootnext
   num=$("$LIB/aurora-ubootvar" --store "$ESP/ubootefi.var" bootnext-set Limine '\EFI\limine\BOOTAA64.EFI')
   echo "$num" > "$PENDING"

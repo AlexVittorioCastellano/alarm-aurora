@@ -327,6 +327,68 @@ class MigrateTests(Fixture):
         self.assertNotEqual(self.migrate(check=False).returncode, 0)
         self.assertFalse((self.esp / 'Aurora').exists())
 
+    def test_failed_trial_efi_write_cleans_up_and_recovers_on_retry(self):
+        original = self.store.read_bytes()
+        real_install = shutil.which('install')
+        fail_flag = self.root / 'fail-efi'
+        fail_flag.write_text('1\n')
+        write(self.bin / 'install',
+              f'#!/bin/sh\n'
+              f'if [ -f "{fail_flag}" ]; then\n'
+              f'  for a in "$@"; do\n'
+              f'    case "$a" in */EFI/limine/BOOTAA64.EFI.new) exit 1 ;; esac\n'
+              f'  done\n'
+              f'fi\n'
+              f'exec "{real_install}" "$@"\n', 0o755)
+
+        self.assertNotEqual(self.migrate(check=False).returncode, 0)
+        self.assertEqual(self.migrate('--status').stdout, 'none\n')
+        self.assertEqual(self.grub_efi.read_bytes(), b'GRUB EFI')
+        self.assertEqual(self.store.read_bytes(), original)
+        for gone in ('limine.conf', 'Aurora/limine', 'EFI/limine'):
+            self.assertFalse((self.esp / gone).exists(), gone)
+
+        # Once the write recovers, retrying stages, confirms and undoes cleanly.
+        fail_flag.unlink()
+        self.migrate()
+        self.assertEqual(self.migrate('--status').stdout, 'pending\n')
+        self.assertEqual((self.esp / 'EFI/limine/BOOTAA64.EFI').read_bytes(), self.limine.read_bytes())
+        self.assertEqual(self.bootnext()[0], b'\x02\x00')
+        self.boot_through_limine()
+        self.migrate('--confirm')
+        self.assertEqual(self.migrate('--status').stdout, 'switched\n')
+        self.migrate('--undo')
+        self.assertEqual(self.migrate('--status').stdout, 'none\n')
+        self.assertEqual(self.store.read_bytes(), original)
+
+    def test_failed_update_after_menu_write_cleans_up_and_recovers_on_retry(self):
+        # Even if an update fails after writing ESP/limine.conf, migrate removes staging files so retry works.
+        stub = self.root / 'stub-lib'
+        stub.mkdir()
+        for f in ('aurora-limine-cmdline', 'aurora-ubootvar', 'aurora-limine-update'):
+            shutil.copy2(BOOT / f, stub / f)
+        fail_flag = self.root / 'fail-after-menu'
+        fail_flag.write_text('1\n')
+        write(stub / 'aurora-limine-update',
+              f'#!/bin/bash\n'
+              f'if [[ -f "{fail_flag}" ]]; then\n'
+              f'  echo "partial menu" > "$ESP/limine.conf"\n'
+              f'  exit 1\n'
+              f'fi\n'
+              f'exec "{BOOT / "aurora-limine-update"}" "$@"\n', 0o755)
+        env = dict(self.env, AURORA_LIMINE_LIB=str(stub))
+
+        self.assertNotEqual(run([str(BOOT / 'aurora-limine-migrate')], env, check=False).returncode, 0)
+        self.assertEqual(run([str(BOOT / 'aurora-limine-migrate'), '--status'], env).stdout, 'none\n')
+        for gone in ('limine.conf', 'Aurora/limine', 'EFI/limine'):
+            self.assertFalse((self.esp / gone).exists(), gone)
+
+        fail_flag.unlink()
+        run([str(BOOT / 'aurora-limine-migrate')], env)
+        self.assertEqual(run([str(BOOT / 'aurora-limine-migrate'), '--status'], env).stdout, 'pending\n')
+        run([str(BOOT / 'aurora-limine-migrate'), '--undo'], env)
+        self.assertEqual(run([str(BOOT / 'aurora-limine-migrate'), '--status'], env).stdout, 'none\n')
+
 
 class PackageTests(unittest.TestCase):
     def test_local_sources_match_their_checksums(self):
