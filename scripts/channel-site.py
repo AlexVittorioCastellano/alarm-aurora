@@ -8,6 +8,7 @@ and writes the next channel state; `record` commits that state after Pages
 has accepted the site.
 """
 import argparse
+import base64
 import datetime
 import hashlib
 import json
@@ -17,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
@@ -27,6 +29,12 @@ import edgelib  # noqa: E402
 TAG = re.compile(r'testing-[A-Za-z0-9._-]+')
 SITE_BUDGET = 900_000_000
 CHANNELS = ('testing', 'stable', 'edge')
+# Stable promotions require official upstream release tags so tip tracking on
+# Testing/Edge never moves Stable on ordinary branch merges.
+STABLE_RELEASE_TAGS = {
+    'kernel-aurora': ('aurora-stable/v', re.compile(r'^aurora-stable/v\d')),
+    'aura': ('v', re.compile(r'^v\d')),
+}
 
 
 def database(channel):
@@ -235,11 +243,72 @@ def release_commit(repository, tag):
     return release['target_commitish'], release['created_at']
 
 
+def _github_repo_slug(url):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.hostname != 'github.com':
+        raise ValueError(f'expected a GitHub repository URL, got {url}')
+    slug = parsed.path.strip('/')
+    if slug.endswith('.git'):
+        slug = slug[:-4]
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', slug):
+        raise ValueError(f'invalid GitHub repository URL: {url}')
+    return slug
+
+
+def _tag_commit_sha(slug, ref, *, api=lib.gh_api):
+    obj = ref.get('object') or {}
+    if obj.get('type') == 'commit':
+        return obj.get('sha', '')
+    if obj.get('type') == 'tag' and obj.get('sha'):
+        tag_obj = api(f'repos/{slug}/git/tags/{obj["sha"]}')
+        inner = tag_obj.get('object') or {}
+        if inner.get('type') == 'commit':
+            return inner.get('sha', '')
+    return ''
+
+
+def verify_stable_release_tags(repository, snapshot_commit, *, api=lib.gh_api):
+    """Require Stable promotions to pin kernel-aurora and aura to official release tags.
+
+    Testing and Edge follow upstream tips; Stable stays on release tags
+    (`aurora-stable/v*` for kernel-aurora, `v*` for aura) so ordinary branch
+    merges never advance Stable.
+    """
+    encoded_commit = urllib.parse.quote(snapshot_commit, safe='')
+    content = api(f'repos/{repository}/contents/sources.json?ref={encoded_commit}')
+    sources = json.loads(base64.b64decode(content['content']).decode())
+    matched = {}
+    for key, (prefix, pattern) in STABLE_RELEASE_TAGS.items():
+        pin = sources.get(key)
+        if not isinstance(pin, dict) or not pin.get('commit') or not pin.get('repository'):
+            raise SystemExit(f'Stable promotion refused: sources.json at {snapshot_commit} has no valid {key} pin.')
+        slug = _github_repo_slug(pin['repository'])
+        commit = pin['commit']
+        encoded_prefix = urllib.parse.quote(prefix, safe='/')
+        refs = api(f'repos/{slug}/git/matching-refs/tags/{encoded_prefix}') or []
+        matching_tags = []
+        for ref in refs:
+            name = ref.get('ref', '').removeprefix('refs/tags/')
+            if not pattern.match(name):
+                continue
+            if _tag_commit_sha(slug, ref, api=api) == commit:
+                matching_tags.append(name)
+        if not matching_tags:
+            raise SystemExit(
+                f'Stable promotion refused: {key} commit {commit[:12]} in {slug} '
+                f'does not match any {prefix}* release tag.'
+            )
+        matched[key] = sorted(matching_tags)[0]
+    return matched
+
+
 def assemble(args):
     repository = args.repository
     state = lib.load_channels(ROOT, repository)
     current = {channel: state['channels'].get(channel, {}).get('tag') for channel in CHANNELS}
     tag = args.tag
+    commit = None
+    created = None
     if args.channel == 'stable':
         tag = tag or current['testing']
         if not tag:
@@ -252,6 +321,9 @@ def assemble(args):
                   - datetime.datetime.fromisoformat(first.replace('Z', '+00:00'))).total_seconds() / 3600
         if soaked < args.min_soak_hours:
             raise SystemExit(f'{tag} has been on testing for {soaked:.1f} h; the minimum is {args.min_soak_hours} h.')
+        commit, created = release_commit(repository, tag)
+        if not args.allow_untagged_stable:
+            verify_stable_release_tags(repository, commit)
     if not tag:
         raise SystemExit(f'A release tag is required for the {args.channel} channel.')
     if args.channel == 'edge':
@@ -305,7 +377,8 @@ def assemble(args):
     if total >= SITE_BUDGET:
         raise SystemExit(f'site is {total} bytes; Pages allows about 1 GB')
     shutil.copyfile(ROOT / 'keys/aurora-alarm.asc', site / 'aurora-alarm.asc')
-    commit, created = release_commit(repository, tag)
+    if commit is None:
+        commit, created = release_commit(repository, tag)
     now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     entry = {'tag': tag, 'commit': commit, 'released_at': created, 'deployed_at': now,
              'run_id': os.environ.get('GITHUB_RUN_ID', ''), 'actor': os.environ.get('GITHUB_ACTOR', ''),
@@ -344,6 +417,8 @@ def main():
     build.add_argument('--channel', choices=CHANNELS, required=True)
     build.add_argument('--tag', default='')
     build.add_argument('--allow-downgrade', action='store_true')
+    build.add_argument('--allow-untagged-stable', action='store_true',
+                       help='Override the Stable channel release-tag gate for kernel-aurora and aura')
     build.add_argument('--min-soak-hours', type=float, default=0.0)
     build.add_argument('--site', required=True)
     build.add_argument('--work', required=True)
