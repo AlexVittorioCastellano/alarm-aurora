@@ -18,6 +18,9 @@ Reuse, not rewrite: omarchy-aurora#8 already boots Omarchy Aurora with Limine. T
 fallback below. One-shot boots (trial kernels, recovery) use Limine's `LoaderEntryOneShot` in U-Boot's
 variable file `ESP/ubootefi.var`. Limine clears it as it boots the entry, so any reset falls back to `default_entry`.
 
+Image builds must call `/usr/bin/mkinitcpio`: limine-mkinitcpio-hook's `/usr/local/bin/mkinitcpio` wrapper
+runs limine-mkinitcpio, which refuses an image's `uninitialized` machine-id (omarchy-aurora#8 does the same).
+
 The new part for alarm-aurora is the migration of installs that already boot GRUB:
 
 ## Migration that keeps every install bootable
