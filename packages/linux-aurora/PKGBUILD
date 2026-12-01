@@ -31,9 +31,11 @@ if (( _ctxr_execmem )); then _ctxr_provides=('aurora-ctxr-execmem'); fi
 # video encoder for aura to enable from the ADT (aura/pull/167), and its
 # DisplayPort audio needs the T8140 SIO tables (aura/pull/122). 1.0.0b12:
 # with the T8140 fabric power states (linux#1298) only aura/pull/190 enables
-# the encoder's whole power-domain chain. 1.0.0b17: the device trees of the
-# previous 4a42f310 pin were qualified with the b17 Stage 2 this repository ships.
-_aura_version=1.0.0b17
+# the encoder's whole power-domain chain. 1.0.0b18: the J473 device tree of
+# this pin (linux#3405) runs HDMI from the primary display processor, which
+# needs aura/pull/544; b18 in turn hands the DCP over with a byte-sized OSLog
+# buffer that only kernels with linux#3689 accept.
+_aura_version=1.0.0b18
 
 # The DT ABI generation this kernel's trees use and need (dtb-abi, installed as
 # /usr/lib/modules/<release>/dtb-abi). update-m1n1 refuses to put newer-
