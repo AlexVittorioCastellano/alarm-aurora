@@ -135,11 +135,11 @@ backup files and a conflict without being listed.
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `track-sources.yml` | every 30 min (`TRACK_SOURCES`), manual | Moves `aura`, `kernel-aurora`, `mesa-aurora` (see `tracking.json`) to their branch tips in one PR on `auto/track-sources`, dispatches `packages.yml` on it, merges when green (`AUTO_MERGE_SOURCES`), mirrors pinned archives to the `source-cache` release |
+| `track-sources.yml` | every 30 min (`TRACK_SOURCES`), manual | Moves `aura`, `kernel-aurora`, `mesa-aurora` (see `tracking.json`) to their branch tips in one PR on `auto/track-sources`, dispatches `packages.yml` on it, merges when green (`AUTO_MERGE_SOURCES`), mirrors pinned archives to the `source-cache` release, and runs `publish-health` (`scripts/check-publish-health.py`) so a failed, skipped, or stalled `publish.yml` run turns the workflow red |
 | `packages.yml` | push, PR, manual | Native builds; attests every package |
 | `publish.yml` | after a main build (passed or failed) and every 6 h (`AUTO_PUBLISH_TESTING`), manual | Resolves the newest qualifying build of every recipe (no run list), carries unchanged recipes from the newest snapshot, refuses version regressions and any depend that neither the set nor asahi-alarm/core/extra/alarm/aur meets (`check-feed-depends.py`), signs in `testing-signing`, releases `testing-YYYYMMDD.N` with an attestation; deploys to testing if `AUTO_DEPLOY_TESTING` or `deploy=yes` |
-| `deploy-snapshot.yml` | manual or called | Serves a snapshot on `testing` or `stable`; assembles the whole site (both channels), verifies every signature and attestation, compares with the live database, records `channels.json` on the `channels` branch |
-| `promote.yml` | manual | One click: `stable` gets what `testing` serves, after a `stable-promotion` reviewer approves |
+| `deploy-snapshot.yml` | manual or called | Serves a snapshot on `testing`, `stable`, or `edge`; assembles the whole site, verifies every signature and attestation, enforces release tags on `stable` (`aurora-stable/v*` for `kernel-aurora`, `v*` for `aura`) when `STABLE_REQUIRE_RELEASE_TAGS=true`, compares with the live database, records `channels.json` on the `channels` branch |
+| `promote.yml` | manual | One click: `stable` gets what `testing` serves, after a `stable-promotion` reviewer approves (and `channel-site.py` verifies `kernel-aurora` `aurora-stable/v*` and `aura` `v*` release tags once `STABLE_REQUIRE_RELEASE_TAGS=true` is enabled) |
 | `images.yml` | manual | Builds an image from a snapshot; `channel` sets the feed it follows |
 | `publish-payload.yml` | manual | Signed payload release from an image build; catalog adoption stays manual |
 
@@ -179,6 +179,11 @@ The old manual inputs still work: `publish.yml -f build-run='<ids>' -f release-t
 - A tracker PR is left alone once anyone but the bot pushes to it.
 - `channels.json` on the `channels` branch is the record of what each channel serves; the deployed site
   carries a copy.
+- `channel-site.py assemble --channel stable` fails closed unless `sources.json` pins `kernel-aurora` to an
+  `aurora-stable/v*` release tag and `aura` to a `v*` release tag. In `deploy-snapshot.yml`, enforcement is
+  sequenced behind the repository variable `STABLE_REQUIRE_RELEASE_TAGS=true` until `aurora-silicon/linux`
+  publishes its first `aurora-stable/v*` tag (every `stable` deploy still requires `stable-promotion`
+  environment approval).
 
 ## Edge
 
