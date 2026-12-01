@@ -1,0 +1,12 @@
+# Keep Limine on the ESP at the repo's version (never pinned): refresh the Limine copy beside GRUB while the
+# migration is pending, or U-Boot's loader slot once Limine is the loader (limine-deploy stages and renames).
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = limine
+
+[Action]
+Description = Refreshing Limine on the ESP...
+When = PostTransaction
+Exec = /usr/bin/sh -c 'e=/boot/efi; [ -f "$e/EFI/BOOT/BOOTAA64.EFI" ] || exit 0; if strings "$e/EFI/BOOT/BOOTAA64.EFI" | grep -q limine.conf; then exec /usr/lib/aurora/limine-deploy; fi; [ -d "$e/EFI/limine" ] || exit 0; install -m0644 /usr/share/limine/BOOTAA64.EFI "$e/EFI/limine/BOOTAA64.EFI.new" && mv "$e/EFI/limine/BOOTAA64.EFI.new" "$e/EFI/limine/BOOTAA64.EFI" && sync'

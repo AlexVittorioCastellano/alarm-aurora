@@ -1,0 +1,49 @@
+#!/bin/bash
+# aurora-limine-oneshot: boot a Limine entry once. Limine reads LoaderEntryOneShot from U-Boot's file-backed EFI
+# variable store (ESP/ubootefi.var) and clears it as it boots the entry; any later boot is default_entry.
+#   aurora-limine-oneshot get        print the one-shot entry, empty when none
+#   aurora-limine-oneshot set ID     ID = the entry's name with spaces and parentheses as '-'; a nested
+#                                    "/+Name" with "//child" is "Name.child"
+#   aurora-limine-oneshot clear
+# The file is rebuilt with every other variable, its padding and its CRC unchanged, written next to it and renamed.
+set -euo pipefail
+VAR=${ESP:-/boot/efi}/ubootefi.var
+[[ -f $VAR ]] || { echo "no $VAR" >&2; exit 1; }
+python3 - "$VAR" "${1:-get}" "${2:-}" <<'PY'
+import os, struct, sys, uuid, zlib
+LG = uuid.UUID('4a67b082-0a4c-41cf-b6c7-440b29bb8c4f').bytes_le
+NAME = 'LoaderEntryOneShot'
+def entries(buf):
+    _, magic, length, crc = struct.unpack_from('<Q8sII', buf, 0)
+    assert magic == b'UbEfiVa\x01' and length == len(buf) and zlib.crc32(buf[24:]) == crc, 'bad ubootefi.var'
+    out, pos = [], 24
+    while pos < length:
+        dlen, attr, t, guid = struct.unpack_from('<IIQ16s', buf, pos); pos += 32
+        end = pos
+        while buf[end:end + 2] != b'\0\0': end += 2
+        name = buf[pos:end].decode('utf-16le'); pos = end + 2
+        end = (pos + dlen + 7) & ~7
+        out.append((guid, name, attr, t, buf[pos:pos + dlen], buf[pos + dlen:end])); pos = end
+    return out
+def build(es):
+    body = bytearray()
+    for guid, name, attr, t, data, pad in es:
+        body += struct.pack('<IIQ16s', len(data), attr, t, guid) + (name + '\0').encode('utf-16le') + data
+        gap = ((len(body) + 7) & ~7) - len(body); body += pad if len(pad) == gap else b'\0' * gap
+    return struct.pack('<Q8sII', 0, b'UbEfiVa\x01', 24 + len(body), zlib.crc32(body)) + bytes(body)
+path, cmd, val = sys.argv[1:4]
+es = entries(open(path, 'rb').read())
+cur = ''.join(d.decode('utf-16le').rstrip('\0') for g, n, _, _, d, _ in es if g == LG and n == NAME)
+if cmd == 'get':
+    print(cur); sys.exit(0)
+if cmd not in ('set', 'clear') or (cmd == 'set' and not val):
+    sys.exit('usage: get | set ID | clear')
+keep = [e for e in es if not (e[0] == LG and e[1] == NAME)]
+new = keep + ([(LG, NAME, 7, 0, (val + '\0').encode('utf-16le'), b'')] if cmd == 'set' else [])
+out = build(new)
+assert [e[:5] for e in entries(out)] == [e[:5] for e in new], 'rebuild changed another variable'
+open(path + '.new', 'wb').write(out); os.sync(); os.replace(path + '.new', path); os.sync()
+got = ''.join(d.decode('utf-16le').rstrip('\0') for g, n, _, _, d, _ in entries(open(path, 'rb').read()) if g == LG and n == NAME)
+assert got == (val if cmd == 'set' else ''), 'one-shot did not read back'
+print(got)
+PY

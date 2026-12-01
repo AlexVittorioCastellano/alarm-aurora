@@ -40,6 +40,15 @@ The new part for alarm-aurora is the migration of installs that already boot GRU
 5. Rollback (`aurora-limine-migrate --undo`) copies GRUB back to `EFI/BOOT/BOOTAA64.EFI`.
    GRUB and grub.cfg stay installed and current for one release after the switch, then are removed.
 
+## Pieces on this branch (not yet wired into the PKGBUILD)
+
+- `packages/aurora-boot/aurora-limine-migrate`: the staged migration above (stage, `--confirm`, `--undo`).
+- `packages/aurora-boot/aurora-limine-oneshot`: get, set or clear `LoaderEntryOneShot` in `ESP/ubootefi.var`,
+  rebuilding the file with every other variable, its padding and CRC unchanged. Proven on J413 and J613 with the
+  same editor: Limine boots the entry once and clears it, and the next boot is `default_entry`.
+- `packages/aurora-boot/aurora-limine.hook`: refreshes Limine on the ESP on every `limine` upgrade, never pinned.
+  Before the switch it refreshes the copy beside GRUB; after it, it runs `limine-deploy`.
+
 ## Open points, decided by the J413 rows
 
 - Limine's menu keyboard under U-Boot (rubra: works on its Stage 2 U-Boot; payload U-Boot untested).
