@@ -47,7 +47,7 @@ fi
 image="localhost/aurora-alarm-base:${base_sha:0:16}"
 if ! podman image exists "$image"; then
   # Rootless podman cannot create device nodes during import; strip dev/* and devices.
-  python3 - "$base_archive" <<'PY' | podman import - "$image"
+  python3 - "$base_archive" <<'PY' | TMPDIR="${RUNNER_TEMP:?runner temporary directory required}" podman import - "$image"
 import sys
 import tarfile
 
