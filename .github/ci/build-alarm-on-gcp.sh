@@ -21,7 +21,7 @@ alarm_ccache="$disk/toolchains/alarm-ccache"
 rustup_cache="$disk/toolchains/alarm-rustup"
 cargo_cache="$disk/toolchains/alarm-cargo"
 mkdir -p "$base_cache" "$sources" "$pacman_cache" "$alarm_ccache" "$rustup_cache" "$cargo_cache" cache/base
-find "$pacman_cache" -type f -name '*.pkg.tar.*' -atime +7 -delete
+find "$pacman_cache" -maxdepth 1 -type f -name '*.pkg.tar.*' -atime +7 -delete
 
 base_archive=cache/base/ArchLinuxARM-aarch64.tar.gz
 base_sig=cache/base/ArchLinuxARM-aarch64.tar.gz.sig
