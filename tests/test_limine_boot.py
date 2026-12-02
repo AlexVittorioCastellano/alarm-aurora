@@ -248,6 +248,47 @@ remember_last_entry: no
         self.assertNotIn('protocol: efi', conf)
         self.assertNotIn('dtb_path', conf)
 
+    def test_mkinitcpio_post_hook_refreshes_esp_after_direct_keymap_rebuild(self):
+        # Initial native install populates the ESP with the original initramfs.
+        boot = self.root / 'boot'
+        self.grub_efi.unlink()
+        write(self.esp / 'Aurora/limine/state', 'native\n')
+        self.update()
+        esp_initrd = self.esp / 'Aurora/limine/linux-aurora/initramfs.img'
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora')
+
+        # Simulate aurora-firstboot changing the console keymap and invoking mkinitcpio -P
+        # directly outside pacman: the mkinitcpio post hook must refresh the ESP copy.
+        write(boot / 'initramfs-linux-aurora.img', b'INITRD linux-aurora KEYMAP=de-latin1')
+        post = str(BOOT / 'aurora-limine.initcpio-post')
+        env = dict(self.env, AURORA_LIMINE_UPDATE=str(BOOT / 'aurora-limine-update'))
+
+        # Fallback and out-of-/boot images are ignored.
+        run([post, str(boot / 'vmlinuz-linux-aurora'),
+             str(boot / 'initramfs-linux-aurora-fallback.img'), ''], env)
+        run([post, str(boot / 'vmlinuz-linux-aurora'), '/tmp/custom.img', ''], env)
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora')
+
+        # In an image-build chroot (/run/systemd/system absent), refresh copies with --no-clean.
+        self.log.unlink(missing_ok=True)
+        absent_systemd = str(self.root / 'no-systemd')
+        chroot_env = dict(env, AURORA_LIMINE_SYSTEMD_RUN=absent_systemd)
+        run([post, str(boot / 'vmlinuz-linux-aurora'),
+             str(boot / 'initramfs-linux-aurora.img'), ''], chroot_env)
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora KEYMAP=de-latin1')
+        self.assertNotIn('umount', ' '.join(self.calls()))
+
+        # On a booted system (/run/systemd/system present), refresh copies and run clean pass.
+        self.log.unlink(missing_ok=True)
+        write(boot / 'initramfs-linux-aurora.img', b'INITRD linux-aurora KEYMAP=fr')
+        systemd_run = self.root / 'run-systemd'
+        systemd_run.mkdir()
+        live_env = dict(env, AURORA_LIMINE_SYSTEMD_RUN=str(systemd_run))
+        run([post, str(boot / 'vmlinuz-linux-aurora'),
+             str(boot / 'initramfs-linux-aurora.img'), ''], live_env)
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora KEYMAP=fr')
+        self.assertIn('umount', ' '.join(self.calls()))
+
     def test_a_shown_grub_menu_stays_shown(self):
         write(self.grub, self.grub.read_text().replace('GRUB_TIMEOUT=5', 'GRUB_TIMEOUT=7'))
         write(self.esp / 'Aurora/limine/state', 'pending\n')
@@ -449,6 +490,7 @@ class PackageTests(unittest.TestCase):
 
     def test_hook_runs_after_every_initramfs_rebuild(self):
         self.assertIn('"$pkgdir/usr/share/libalpm/hooks/99-aurora-limine.hook"', PKGBUILD)
+        self.assertIn('install -Dm755 aurora-limine.initcpio-post "$pkgdir/usr/lib/initcpio/post/95-aurora-limine"', PKGBUILD)
         rebuilders = []
         for pkgbuild in (ROOT / 'packages').glob('*/PKGBUILD'):
             for m in re.finditer(r'install -Dm644 "?(?:\$srcdir/)?([\w.-]+)"? "\$pkgdir/usr/share/libalpm/hooks/([\w.-]+)"',
