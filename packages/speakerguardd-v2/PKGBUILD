@@ -7,12 +7,12 @@
 pkgbase=speakerguardd-v2
 pkgname=('speakerguardd-v2')
 pkgver=1.0.0alpha.2
-pkgrel=17
+pkgrel=18
 # Pin (speakerguardd main after v1.0.0-alpha.2: speakerguardd#200, #212, #213,
 # #215, #225, #226, #228, #229, #231, #232, #234, #236, #238, #239, #240,
 # #241, #242, #243, #244, #246, #248, #249, #250, #251, #252, #218, #262, #265, #266, #268, #270): the one place to move (with the first sha256sums
 # entry and sources.json speakerguardd-v2).
-_commit=aecce8f6f3e16ec28d56ecdc6267f65204dd3341
+_commit=c0b70bf32ae4048edf37e4a9098fa7976657ac7b
 _src=speakerguardd-$_commit
 pkgdesc='In-graph speaker protection for Apple Silicon Macs (speakerguardd 1.0)'
 arch=('aarch64')
@@ -22,7 +22,7 @@ license=('MIT')
 makedepends=('rust' 'cargo' 'python')
 source=("$pkgbase-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/$_commit"
         README.md)
-sha256sums=('e5ef4744e4b66a42168b8bc68e859e90b0d8ca2e07adde21234bf9529e68c150'
+sha256sums=('e91110573bfb8b601202860c318e2c8110b5269952dfa0a88a063736a25a5ff0'
             '14c5c5c69937972460554728c69de036aaab854a0ac7cca83bfed8160b478e0a')
 # The crates this package ships; the rig and benchmark crates stay out.
 _crates=(-p sgv2-core -p sgv2-lv2 -p sgv2-supervisor -p aurora-speaker-tuning)
