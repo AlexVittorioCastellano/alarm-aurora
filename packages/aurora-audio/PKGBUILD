@@ -29,8 +29,8 @@ source=("aurora-audio-${_commit}.tar.gz::https://codeload.github.com/aurora-sili
         99-aurora-speaker-irq.conf aurora-speaker-stack aurora-speaker-stack.8 README.md)
 sha256sums=('34367135f73e873f0277a8322d0d05b7b7d3db7a054960997dbb829cec606485' '51aa32a5520783b65c972e9721a571a7a47b802f0b278b5c9a3ff9fbc4885fa7' 'a39355d15c1cfd16372d0921313c80def045c6524b6938d3c041551a322e7953'
             '4a64523df307151a92f635b64d7cbc72ee1de43efc3a08513da6ee298e376933' '643cf124571214174d84a8b78ffb3e61edaffc12246890eeb00dd3437fc830a4'
-            '6cd7e85da8609442e9b058bc55bd0f0a9139b6aeb42882e35ffb2a454d19bd8d' '3305f18b711f7c5fce5c1259a1e603ce46f698fa7abbae60af99fa7323d7b956'
-            '40fa98698ecc3f9b620dec9deaa39605cc4e2a9f4839d3470052e11c2da9decb')
+            '9d346f436857894e3c0052fa7653f14d133c7aa65340d477d95019e89ea28f2d' '3305f18b711f7c5fce5c1259a1e603ce46f698fa7abbae60af99fa7323d7b956'
+            'ca6333a4f7fc4c1f1fceb9c5c014b4f8476411def8b25bd8d5c66677007c8e16')
 prepare() {
   patch -d "asahi-audio-$_commit" -Np1 < 0001-install-no-speaker-graphs.patch
 }
