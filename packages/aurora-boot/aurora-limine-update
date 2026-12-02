@@ -39,8 +39,12 @@ put() {
 }
 
 [[ -f $limine_efi ]] || fail "$limine_efi is missing"
-case $phase in pending) grub_efi=/EFI/BOOT/BOOTAA64.EFI ;; switched) grub_efi=/EFI/grub/grubaa64.efi ;;
-  *) fail "unknown state '$phase' in $state" ;; esac
+case $phase in
+  pending) grub_efi=/EFI/BOOT/BOOTAA64.EFI ;;
+  switched) grub_efi=/EFI/grub/grubaa64.efi ;;
+  native) grub_efi='' ;;
+  *) fail "unknown state '$phase' in $state" ;;
+esac
 
 cmdline=$("$cmdline_tool") || fail "no kernel command line; $conf is unchanged"
 
@@ -94,11 +98,14 @@ name=$(. "$os_release" 2>/dev/null; printf '%s' "${NAME:-Linux}")
     printf '\n/%s (%s)\n  protocol: linux\n  path: boot():/Aurora/limine/%s/Image\n' "$name" "$k" "$k"
     printf '  module_path: boot():/Aurora/limine/%s/initramfs.img\n  cmdline: %s\n' "$k" "$cmdline"
   done
-  printf '\n/GRUB (previous boot menu)\n  protocol: efi\n  path: boot():%s\n' "$grub_efi"
+  if [[ -n $grub_efi ]]; then
+    printf '\n/GRUB (previous boot menu)\n  protocol: efi\n  path: boot():%s\n' "$grub_efi"
+  fi
 } > "$conf.new" && sync "$conf.new" && mv -f "$conf.new" "$conf" || { rm -f "$conf.new"; fail "cannot write $conf"; }
 
-# In switched, refresh U-Boot's slot after the menu: the menu's GRUB entry already names the saved GRUB.
-if [[ $phase == switched ]]; then
+# In switched/native, refresh U-Boot's slot after the menu: in switched, the menu's GRUB entry already names the saved GRUB.
+if [[ $phase == switched || $phase == native ]]; then
+  install -d "$ESP/EFI/BOOT"
   put "$limine_efi" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 fi
 

@@ -237,6 +237,58 @@ remember_last_entry: no
         self.assertFalse((self.esp / 'EFI/limine').exists())
         self.assertTrue((self.esp / 'limine.conf').read_text().endswith('  path: boot():/EFI/grub/grubaa64.efi\n'))
 
+    def test_native_installs_limine_without_grub_entry(self):
+        self.grub_efi.unlink()
+        write(self.esp / 'Aurora/limine/state', 'native\n')
+        self.update()
+        self.assertEqual(self.grub_efi.read_bytes(), self.limine.read_bytes())
+        conf = (self.esp / 'limine.conf').read_text()
+        self.assertIn('protocol: linux', conf)
+        self.assertNotIn('/GRUB', conf)
+        self.assertNotIn('protocol: efi', conf)
+        self.assertNotIn('dtb_path', conf)
+
+    def test_mkinitcpio_post_hook_refreshes_esp_after_direct_keymap_rebuild(self):
+        # Initial native install populates the ESP with the original initramfs.
+        boot = self.root / 'boot'
+        self.grub_efi.unlink()
+        write(self.esp / 'Aurora/limine/state', 'native\n')
+        self.update()
+        esp_initrd = self.esp / 'Aurora/limine/linux-aurora/initramfs.img'
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora')
+
+        # Simulate aurora-firstboot changing the console keymap and invoking mkinitcpio -P
+        # directly outside pacman: the mkinitcpio post hook must refresh the ESP copy.
+        write(boot / 'initramfs-linux-aurora.img', b'INITRD linux-aurora KEYMAP=de-latin1')
+        post = str(BOOT / 'aurora-limine.initcpio-post')
+        env = dict(self.env, AURORA_LIMINE_UPDATE=str(BOOT / 'aurora-limine-update'))
+
+        # Fallback and out-of-/boot images are ignored.
+        run([post, str(boot / 'vmlinuz-linux-aurora'),
+             str(boot / 'initramfs-linux-aurora-fallback.img'), ''], env)
+        run([post, str(boot / 'vmlinuz-linux-aurora'), '/tmp/custom.img', ''], env)
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora')
+
+        # In an image-build chroot (/run/systemd/system absent), refresh copies with --no-clean.
+        self.log.unlink(missing_ok=True)
+        absent_systemd = str(self.root / 'no-systemd')
+        chroot_env = dict(env, AURORA_LIMINE_SYSTEMD_RUN=absent_systemd)
+        run([post, str(boot / 'vmlinuz-linux-aurora'),
+             str(boot / 'initramfs-linux-aurora.img'), ''], chroot_env)
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora KEYMAP=de-latin1')
+        self.assertNotIn('umount', ' '.join(self.calls()))
+
+        # On a booted system (/run/systemd/system present), refresh copies and run clean pass.
+        self.log.unlink(missing_ok=True)
+        write(boot / 'initramfs-linux-aurora.img', b'INITRD linux-aurora KEYMAP=fr')
+        systemd_run = self.root / 'run-systemd'
+        systemd_run.mkdir()
+        live_env = dict(env, AURORA_LIMINE_SYSTEMD_RUN=str(systemd_run))
+        run([post, str(boot / 'vmlinuz-linux-aurora'),
+             str(boot / 'initramfs-linux-aurora.img'), ''], live_env)
+        self.assertEqual(esp_initrd.read_bytes(), b'INITRD linux-aurora KEYMAP=fr')
+        self.assertIn('umount', ' '.join(self.calls()))
+
     def test_a_shown_grub_menu_stays_shown(self):
         write(self.grub, self.grub.read_text().replace('GRUB_TIMEOUT=5', 'GRUB_TIMEOUT=7'))
         write(self.esp / 'Aurora/limine/state', 'pending\n')
@@ -414,6 +466,14 @@ class MigrateTests(Fixture):
         self.assertEqual(self.store.read_bytes(), original)
 
 
+    def test_native_install_refuses_undo_and_noop_stages(self):
+        write(self.esp / 'Aurora/limine/state', 'native\n')
+        self.assertEqual(self.migrate('--status').stdout, 'native\n')
+        self.assertEqual(self.migrate().returncode, 0)
+        self.assertNotEqual(self.migrate('--undo', check=False).returncode, 0)
+        self.assertEqual(self.migrate('--status').stdout, 'native\n')
+
+
 class PackageTests(unittest.TestCase):
     def test_local_sources_match_their_checksums(self):
         sources = re.search(r'(?s)\nsource=\((.*?)\)\n', PKGBUILD).group(1).replace("'", '').split()
@@ -423,13 +483,14 @@ class PackageTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(hashlib.sha256((BOOT / source).read_bytes()).hexdigest(), digest)
 
-    def test_limine_is_a_dependency_beside_grub_and_never_pinned(self):
+    def test_limine_is_a_dependency_without_grub_and_never_pinned(self):
         depends = re.search(r"depends=\((.*?)\)", PKGBUILD).group(1).split()
         self.assertIn("'limine'", depends)
-        self.assertIn("'grub'", depends)
+        self.assertNotIn("'grub'", depends)
 
     def test_hook_runs_after_every_initramfs_rebuild(self):
         self.assertIn('"$pkgdir/usr/share/libalpm/hooks/99-aurora-limine.hook"', PKGBUILD)
+        self.assertIn('install -Dm755 aurora-limine.initcpio-post "$pkgdir/usr/lib/initcpio/post/95-aurora-limine"', PKGBUILD)
         rebuilders = []
         for pkgbuild in (ROOT / 'packages').glob('*/PKGBUILD'):
             for m in re.finditer(r'install -Dm644 "?(?:\$srcdir/)?([\w.-]+)"? "\$pkgdir/usr/share/libalpm/hooks/([\w.-]+)"',

@@ -5,7 +5,7 @@
 #   --confirm      run on the next boot (aurora-limine-confirm.service): if it came through Limine, make
 #                  Limine U-Boot's loader and keep GRUB as a Limine entry; if not, leave GRUB and stop
 #   --undo         put GRUB back as U-Boot's loader and take Limine's files off the ESP
-#   --status       print the state: none, pending or switched
+#   --status       print the state: none, pending, switched or native
 # GRUB stays installed and its grub.cfg current throughout. U-Boot deletes BootNext before it loads Limine,
 # so a failed Limine boot falls back to BootOrder, which is GRUB.
 set -euo pipefail
@@ -39,7 +39,7 @@ clear_bootnext() {
 
 case "${1:-}" in
 "")
-  [[ $(phase) != switched ]] || { log "Limine is already the loader"; exit 0; }
+  [[ $(phase) != switched && $(phase) != native ]] || { log "Limine is already the loader"; exit 0; }
   mountpoint -q "$ESP" || die "the ESP is not mounted at $ESP"
   [[ -f $SLOT ]] || die "no loader in U-Boot's slot $SLOT"
   [[ -f $ESP/ubootefi.var ]] || die "no U-Boot variable store $ESP/ubootefi.var for the one-shot boot"
@@ -98,6 +98,7 @@ case "${1:-}" in
 --undo)
   case $(phase) in
     none) log "nothing to undo"; exit 0 ;;
+    native) die "this installation boots Limine natively with no saved GRUB to restore" ;;
     switched) [[ -f $SAVED ]] || die "no saved GRUB at $SAVED"
               rename_into "$SAVED" "$SLOT"; rm -f "$SAVED" ;;
   esac
