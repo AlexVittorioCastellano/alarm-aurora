@@ -1,7 +1,7 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
 pkgver=1.0.0b18
-pkgrel=1
+pkgrel=2
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
@@ -35,9 +35,20 @@ prepare() {
 build() {
   cd aura
   export RUSTUP_TOOLCHAIN=1.99.0
-  # The pin is not a release tag: label the build <VERSION>-g<commit>, as the
-  # Fedora and NixOS archive builds do (a tagged pin is labelled with its release).
-  export AURA_VERSION_TAG="$(cat VERSION)-g${_commit:0:8}"
+  # Label post-tag builds <VERSION>-<count>-g<commit> (matching aura's version.sh,
+  # aurora-silicon/aura#643) so Stage 2 downgrade checks can order commits within a
+  # release; fall back to <VERSION>-g<commit> when v<VERSION> is not an ancestor.
+  local release count
+  release="$(cat VERSION)"
+  if [[ "$(git describe --tags --exact-match HEAD 2>/dev/null)" == "v$release" ]]; then
+    export AURA_VERSION_TAG="$release"
+  elif git merge-base --is-ancestor "v$release" HEAD 2>/dev/null &&
+       count="$(git rev-list --count "v$release..HEAD" 2>/dev/null)" &&
+       (( count > 0 )); then
+    export AURA_VERSION_TAG="${release}-${count}-g${_commit:0:8}"
+  else
+    export AURA_VERSION_TAG="${release}-g${_commit:0:8}"
+  fi
   make clean
   make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora
   install -Dm644 build/aura.bin "$srcdir/stage1/aura-raw.bin"
