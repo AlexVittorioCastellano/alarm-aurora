@@ -46,8 +46,8 @@ package is inert on its own. Its WirePlumber fragment lives in
 `/usr/share/aurora-audio/legacy-speakers/`, and the command links it into
 `/etc/wireplumber/wireplumber.conf.d/` only while `speakersafetyd` is
 selected. `select sgv2` and the upgrade migration of a default install remove
-the link again. Macs with no Asahi speaker graph (for example the M4 and M5
-MacBook Pros) cannot use the opt-out. Before switching, the command checks
+the link again. Macs with no Asahi speaker graph (for example the 14-inch M4
+MacBook Pros, J604 and J614) cannot use the opt-out. Before switching, the command checks
 that this Mac's complete speaker DSP chain is installed: a WirePlumber rule
 that creates a speaker graph for the Mac's speaker PCM, the graph and every
 FIR it loads, the rule that gives the speaker PCM the node name the graph
