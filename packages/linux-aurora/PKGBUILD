@@ -34,8 +34,9 @@ if (( _ctxr_execmem )); then _ctxr_provides=('aurora-ctxr-execmem'); fi
 # the encoder's whole power-domain chain. 1.0.0b18: the J473 device tree of
 # this pin (linux#3405) runs HDMI from the primary display processor, which
 # needs aura/pull/544; b18 in turn hands the DCP over with a byte-sized OSLog
-# buffer that only kernels with linux#3689 accept.
-_aura_version=1.0.0b18
+# buffer that only kernels with linux#3689 accept. 1.0.0b19: Aurora Nightly
+# 2026-12-03 trio (aura#652, incl. #650 ANS cold-start fix on J713).
+_aura_version=1.0.0b19
 
 # The DT ABI generation this kernel's trees use and need (dtb-abi, installed as
 # /usr/lib/modules/<release>/dtb-abi). update-m1n1 refuses to put newer-
@@ -195,7 +196,9 @@ _package_kernel() {
   provides=(WIREGUARD-MODULE linux-asahi=${pkgver} "${_ctxr_provides[@]}")
   # sep-key interfaces 3 and 4 (linux#1506, #1544): aurora-fido before 0.2.0-2
   # speaks only 1 and 2 and crash-loops against this kernel.
-  conflicts=(linux-asahi 'aurora-fido<0.2.0-2')
+  # linux#3212 speaker mux grant: speakerguardd-v2 before eccb71c2 (-19) fails
+  # the switch test and leaves speakers muted at the floor.
+  conflicts=(linux-asahi 'aurora-fido<0.2.0-2' 'speakerguardd-v2<1.0.0alpha.2-19')
 
   local kernver="$(<$O/version)"
   local modulesdir="$pkgdir/usr/lib/modules/$kernver"
