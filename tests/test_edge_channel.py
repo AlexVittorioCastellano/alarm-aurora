@@ -295,6 +295,14 @@ class GateTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 edgelib.edge_gate(record, tag, sources)
 
+    def test_four_distribution_train_requires_its_exact_snapshot_and_pair(self):
+        record = dict(self.record(), schema_version=3)
+        edgelib.edge_gate(record, 'edge-20261121.1', self.sources())
+        with self.assertRaisesRegex(ValueError, 'adopted Edge train'):
+            edgelib.edge_gate(record, 'edge-20261121.2', self.sources())
+        with self.assertRaisesRegex(ValueError, 'pair'):
+            edgelib.edge_gate(record, 'edge-20261121.1', self.sources(mesa=dict(MESA, revision='5' * 40)))
+
     def test_assembly_gates_the_source_record_from_the_authenticated_snapshot(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

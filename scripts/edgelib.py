@@ -173,7 +173,7 @@ def image_base(sources, release_tag):
 def edge_gate(record, tag, sources):
     """Serve on Edge only the overlay the adopted aurora-distributions Edge train names."""
     entry = ((record or {}).get('distributions') or {}).get('arch') or {}
-    if (not record or record.get('schema_version') not in (1, 2)
+    if (not record or record.get('schema_version') not in (1, 2, 3)
             or entry.get('repository') != 'aurora-silicon/alarm-aurora' or entry.get('snapshot') != snapshot(tag)):
         raise ValueError(f'{tag} is not the ALARM snapshot of the adopted Edge train')
     if (sources or {}).get('schema') != 1 or sources.get('channel') != 'edge' \
