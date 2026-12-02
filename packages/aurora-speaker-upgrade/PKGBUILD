@@ -1,12 +1,12 @@
 pkgname=aurora-speaker-upgrade
 pkgver=0.1
-pkgrel=0.34
+pkgrel=0.35
 pkgdesc='Move the speakers to speakerguardd v2 with the pinned macOS restore image'"'"'s tuning and this Mac'"'"'s calibration (enabled by preset; a refused Mac keeps its speakers at the kernel floor)'
 arch=('any')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/speakerguardd/tree/v2/packaging/upgrade'
 license=('MIT')
-_commit=c0b70bf32ae4048edf37e4a9098fa7976657ac7b
+_commit=eccb71c2a71ffc3b9cd9b6653c264b7469f612e0
 makedepends=('git' 'make' 'python' 'python-cryptography')
 depends=('python' 'python-cryptography' 'util-linux' 'alsa-utils' 'systemd')
 # The switch needs speakerguardd v2, the only speaker stack; aurora-audio
