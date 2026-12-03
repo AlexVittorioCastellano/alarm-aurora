@@ -157,6 +157,19 @@ class ParityTests(unittest.TestCase):
         self.assertIn('install -Dm644 90-aurora-reboot-watchdog.conf '
                       '"$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf"', recipe)
 
+    def test_oomd_protects_compositor_from_app_slice_memory_hogs(self):
+        # Same drop-in as Fedora's aurora-platform plus enabling systemd-oomd.
+        directory = ROOT / 'packages' / 'aurora-system-fixes'
+        conf = (directory / '50-aurora-oomd.conf').read_text()
+        self.assertIn('[Slice]', conf.splitlines())
+        self.assertIn('MemoryHigh=80%', conf.splitlines())
+        self.assertIn('ManagedOOMMemoryPressure=kill', conf.splitlines())
+        recipe = (directory / 'PKGBUILD').read_text()
+        self.assertIn('install -Dm644 50-aurora-oomd.conf '
+                      '"$pkgdir/usr/lib/systemd/user/app.slice.d/50-aurora-oomd.conf"', recipe)
+        self.assertIn('multi-user.target.wants/systemd-oomd.service', recipe)
+        self.assertIn('sockets.target.wants/systemd-oomd.socket', recipe)
+
     def test_flatpak_install_upgrade_remove_preserves_admin_settings(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
