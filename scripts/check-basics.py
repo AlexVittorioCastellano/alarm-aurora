@@ -256,13 +256,23 @@ def check_fsck(root):
         return None
     for line in fstab.splitlines():
         fields = line.split('#', 1)[0].split()
-        if len(fields) < 6 or fields[5] == '0' or fields[2] in ('auto', 'none', 'swap'):
+        if len(fields) < 6 or fields[2] in ('auto', 'none', 'swap'):
+            continue
+        try:
+            passno = int(fields[5])
+        except ValueError:
+            continue
+        if passno == 0:
             continue
         helper = f'fsck.{fields[2]}'
-        if not any(root.path(f'{directory}/{helper}').exists()
+        if not any(is_executable(root.path(f'{directory}/{helper}'))
                    for directory in (f'{root.usr}/bin', f'{root.usr}/sbin', '/bin', '/sbin')):
             return f'/etc/fstab asks to check {fields[1]} ({fields[2]}), but {helper} is not installed'
     return None
+
+
+def is_executable(path):
+    return path.is_file() and bool(path.stat().st_mode & 0o111)
 
 
 UNIT_SUFFIXES = ('.service', '.socket', '.target', '.path', '.timer', '.mount', '.automount',
