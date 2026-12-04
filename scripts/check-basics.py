@@ -20,6 +20,9 @@ filesystems the installer writes):
   GL         factory images leave Mesa driver selection automatic
   ssh        no sshd unit is enabled; remote login is the owner's choice
   units      no unit file or drop-in is executable (systemd warns every boot)
+  fsck       every filesystem /etc/fstab asks to check has its fsck.<type>
+             (systemd skips the check silently without it, and Linux never
+             clears a FAT dirty bit itself)
   greeter    KDE signs in with Plasma Login, whose greeter runs on KWin
              Wayland at the display's scale (SDDM's Xorg greeter drew at 1x)
 
@@ -244,6 +247,21 @@ def check_ssh(root):
             path = wants / unit
             if path.is_symlink() or path.exists():
                 return f'{unit} is enabled ({wants.name})'
+    return None
+
+
+def check_fsck(root):
+    fstab = root.text(f'{root.etc}/fstab')
+    if fstab is None:
+        return None
+    for line in fstab.splitlines():
+        fields = line.split('#', 1)[0].split()
+        if len(fields) < 6 or fields[5] == '0' or fields[2] in ('auto', 'none', 'swap'):
+            continue
+        helper = f'fsck.{fields[2]}'
+        if not any(root.path(f'{directory}/{helper}').exists()
+                   for directory in (f'{root.usr}/bin', f'{root.usr}/sbin', '/bin', '/sbin')):
+            return f'/etc/fstab asks to check {fields[1]} ({fields[2]}), but {helper} is not installed'
     return None
 
 
@@ -1240,6 +1258,7 @@ def main():
         checks.append(('touchid', check_touchid(root, args.profile)))
         checks.append(('ssh', check_ssh(root)))
         checks.append(('units', check_unit_modes(root)))
+        checks.append(('fsck', check_fsck(root)))
         checks.append(('greeter', check_greeter(root, args.profile)))
     if args.esp:
         checks.append(('boot', check_boot(args)))

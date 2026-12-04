@@ -231,6 +231,18 @@ class CheckBasicsTests(unittest.TestCase):
                 self.temporary = tempfile.TemporaryDirectory()
                 self.base = Path(self.temporary.name)
 
+    def test_fstab_check_needs_its_fsck(self):
+        root = self.desktop_root('minimal')
+        write(root / 'etc/fstab', 'UUID=a / btrfs subvol=root 0 0\nUUID=b /boot ext4 defaults 0 2\n'
+              'UUID=56DE-D208 /boot/efi vfat umask=0077 0 2\n')
+        write(root / 'usr/bin/fsck.ext4', mode=0o755)
+        result = self.check('--profile', 'minimal', '--root', str(root))
+        self.assertIn('fsck: FAIL: /etc/fstab asks to check /boot/efi (vfat), but fsck.vfat is not installed',
+                      result.stdout)
+        write(root / 'usr/bin/fsck.vfat', mode=0o755)
+        result = self.check('--profile', 'minimal', '--root', str(root))
+        self.assertIn('fsck: ok', result.stdout)
+
     def test_installed_but_disabled_sshd_passes(self):
         root = self.desktop_root('minimal')
         write(root / 'usr/lib/systemd/system/sshd.service', '[Service]\nExecStart=/usr/bin/sshd -D\n')
