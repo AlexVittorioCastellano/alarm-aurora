@@ -1,6 +1,6 @@
 pkgname=aurora-boot
 pkgver=20261018
-pkgrel=26
+pkgrel=27
 pkgdesc='Aurora Alarm boot integration'
 arch=('any')
 license=('MIT')
@@ -20,7 +20,7 @@ sha256sums=('9e0d1f9c7f1410ab2d84dce18e4fa4b5b5fc025b778bd567da6e617e7fc5c69a'
             '97c44e78ac06ae3610ce102b4966ae636073e15ffb4723a7ffbe257a4abb947c'
             'c25b8ced2773f7d129d35ef24092355f65fdacb7beed5b29b253638b30dcbb7b'
             'c9c484403313cec79d278d4f2dff226fc876856924fb2c6aa75078b2e8cb3d74'
-            '1b50f992e7a6a0c7ddb15ec0f60d6182b29fad8d15b198b00ea44785a56ffd55'
+            '0083299b672fcb4942dbe7a1e87938fbf32e0980299e3e0cb2c38276169220ac'
             'a1e727c7b6be0c16dbbefcfe119df2b4b1f25bfcbde0bbe61cd56c560159f43f'
             '17ae053a7cf3d3bdd4258183767fe80b7e1e62253dc98bd5533bd8b9791c2f16'
             '5e6e0f4401e04676f2083f95aa40145395edaf2c5e23817b78ec2f673c03954f'
